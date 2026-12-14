@@ -353,11 +353,23 @@ public abstract class WorkspaceTab : INotifyPropertyChanged
 public sealed class LivePreviewTab() : WorkspaceTab("Камера", canClose: false);
 
 public sealed class MethodInstructionTab(string methodName, MethodChecklistItem checklistItem)
-    : WorkspaceTab(checklistItem.Step.Title, canClose: true)
+    : WorkspaceTab("Инструкция методики", canClose: true)
 {
-    public string MethodName { get; } = methodName;
-    public MethodChecklistItem ChecklistItem { get; } = checklistItem;
-    public MethodStepDefinition Step => ChecklistItem.Step;
+    private string _methodName = methodName;
+    private MethodChecklistItem _checklistItem = checklistItem;
+
+    public string MethodName => _methodName;
+    public MethodChecklistItem ChecklistItem => _checklistItem;
+    public MethodStepDefinition Step => _checklistItem.Step;
+
+    public void ShowStep(string methodName, MethodChecklistItem checklistItem)
+    {
+        _methodName = methodName;
+        _checklistItem = checklistItem;
+        OnPropertyChanged(nameof(MethodName));
+        OnPropertyChanged(nameof(ChecklistItem));
+        OnPropertyChanged(nameof(Step));
+    }
 }
 
 public sealed class SnapshotTab(string path, BitmapImage image, ImageDocumentMetadata? metadata = null) : WorkspaceTab(System.IO.Path.GetFileName(path), canClose: true)

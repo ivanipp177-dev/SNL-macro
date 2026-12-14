@@ -14,7 +14,7 @@ public sealed partial class MainViewModel
     private readonly SessionService _sessionService;
     private readonly IMethodCatalog _methodCatalog;
     private readonly IHardwareActionAdapter _hardwareActionAdapter;
-    private readonly Dictionary<string, MethodInstructionTab> _methodInstructionTabs = new(StringComparer.OrdinalIgnoreCase);
+    private MethodInstructionTab? _methodInstructionTab;
     private ManualMethodRun? _methodRun;
 
     [ObservableProperty] private IMicroscopeMethod? _selectedMethod;
@@ -23,9 +23,10 @@ public sealed partial class MainViewModel
 
     public ObservableCollection<MethodChecklistItem> MethodChecklist { get; } = [];
     public ObservableCollection<SessionEvent> SessionEvents { get; } = [];
-    public IReadOnlyList<IMicroscopeMethod> Methods => _identity.IsAdmin
-        ? _methodCatalog.Methods
-        : _methodCatalog.Methods.Where(method => _identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
+    public IReadOnlyList<IMicroscopeMethod> Methods => _methodCatalog.Methods
+        .Where(IsMethodCompatibleWithCurrentOptics)
+        .Where(method => _identity.IsAdmin || _identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase))
+        .ToArray();
     public bool IsAdmin => _identity.IsAdmin;
     public bool HasMethods => Methods.Count > 0;
     public bool IsEditingOtherEnvironment => !string.Equals(_preferencesOwnerId, _identity.Id, StringComparison.OrdinalIgnoreCase);
@@ -107,7 +108,11 @@ public sealed partial class MainViewModel
         _session.Settings.PhotoResolution = _preferences.PhotoResolution;
         Objectives.Clear();
         foreach (var objective in _preferences.Objectives) Objectives.Add(objective.Clone());
+        FrontLensMagnifications.Clear();
+        foreach (double value in _preferences.FrontLensMagnifications) FrontLensMagnifications.Add(value);
+        RefreshPreviewMagnifications();
         CurrentObjectiveMagnification = _preferences.CurrentObjectiveMagnification;
+        CurrentFrontLensMagnification = _preferences.SelectedFrontLensMagnification;
         OutputDirectory = _preferences.VideoDirectory;
         SelectedCamera = null;
         RefreshCameras();
@@ -132,7 +137,8 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanStartMethod))]
     private void StartMethod(IMicroscopeMethod? method)
     {
-        if (method is null || !IsSessionActive || (!IsAdmin && !_identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase))) return;
+        if (method is null || !IsSessionActive || !IsMethodCompatibleWithCurrentOptics(method) ||
+            (!IsAdmin && !_identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase))) return;
         if (_methodRun is { IsCompleted: false })
             RecordSessionEvent("method", $"Методика «{_methodRun.Method.Name}» остановлена.", _methodRun.Method.Id);
 
@@ -156,21 +162,29 @@ public sealed partial class MainViewModel
         if (MethodChecklist.Count > 0) OpenMethodStep(MethodChecklist[0]);
     }
 
+    private bool IsMethodCompatibleWithCurrentOptics(IMicroscopeMethod method) =>
+        !(IsStereoMicroscope && string.Equals(method.Id, "demo.kohler-brightfield", StringComparison.OrdinalIgnoreCase));
+
     private bool CanStartMethod(IMicroscopeMethod? method) => method is not null && IsSessionActive &&
+        IsMethodCompatibleWithCurrentOptics(method) &&
         (IsAdmin || _identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase));
 
     [RelayCommand]
     private void OpenMethodStep(MethodChecklistItem? item)
     {
         if (item is null || SelectedMethod is null) return;
-        string key = SelectedMethod.Id + ":" + item.Step.Id;
-        if (!_methodInstructionTabs.TryGetValue(key, out var tab) || !WorkspaceTabs.Contains(tab))
+        foreach (var checklistItem in MethodChecklist)
+            checklistItem.IsCurrent = ReferenceEquals(checklistItem, item);
+        if (_methodInstructionTab is null || !WorkspaceTabs.Contains(_methodInstructionTab))
         {
-            tab = new MethodInstructionTab(SelectedMethod.Name, item);
-            _methodInstructionTabs[key] = tab;
-            WorkspaceTabs.Add(tab);
+            _methodInstructionTab = new MethodInstructionTab(SelectedMethod.Name, item);
+            WorkspaceTabs.Add(_methodInstructionTab);
         }
-        SelectedWorkspaceTab = tab;
+        else
+        {
+            _methodInstructionTab.ShowStep(SelectedMethod.Name, item);
+        }
+        SelectedWorkspaceTab = _methodInstructionTab;
         RightPanelTabIndex = 1;
         RecordSessionEvent("method-step", $"Открыта инструкция: {item.Step.Title}.", SelectedMethod.Id, item.Step.Id);
     }
@@ -179,6 +193,14 @@ public sealed partial class MainViewModel
     {
         if (e.PropertyName != nameof(MethodChecklistItem.IsCompleted) || sender is not MethodChecklistItem item || _methodRun is null)
             return;
+        if (item.IsCompleted && _methodRun.Method.Id == "demo.kohler-brightfield" &&
+            item.Step.Id == "objective-10x" && CurrentObjectiveMagnification != 10)
+        {
+            item.IsCompleted = false;
+            System.Windows.MessageBox.Show("Установите объектив 10х", "Методика по Кёлеру",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+            return;
+        }
         _methodRun.SetStepCompleted(item.Step.Id, item.IsCompleted);
     }
 
@@ -220,7 +242,7 @@ public sealed partial class MainViewModel
             SelectedWorkspaceTab = WorkspaceTabs.OfType<LivePreviewTab>().FirstOrDefault();
         foreach (var tab in WorkspaceTabs.OfType<MethodInstructionTab>().ToArray())
             WorkspaceTabs.Remove(tab);
-        _methodInstructionTabs.Clear();
+        _methodInstructionTab = null;
     }
 
     private void ClearMethodChecklist()

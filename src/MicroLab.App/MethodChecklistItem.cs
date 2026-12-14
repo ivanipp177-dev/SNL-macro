@@ -11,6 +11,9 @@ public sealed partial class MethodChecklistItem(MethodStepDefinition step) : Obs
     [ObservableProperty]
     private bool _isCompleted;
 
+    [ObservableProperty]
+    private bool _isCurrent;
+
     public string Title => Step.Title;
     public string Summary => Step.Summary;
 }

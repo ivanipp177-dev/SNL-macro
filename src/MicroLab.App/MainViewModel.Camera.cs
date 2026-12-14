@@ -20,12 +20,59 @@ using Microsoft.Extensions.Logging;
 
 using MicroLab.Measurement;
 using CalibrationRecordModel = MicroLab.Calibration.CalibrationRecord;
+using EdfFrameData = MicroLab.Imaging.EdfCaptureFrame;
+using EdfReportData = MicroLab.Imaging.EdfPreprocessingReport;
+using EdfStackImage = MicroLab.Imaging.EdfStackedImage;
 
 namespace MicroLab.App;
 
 public sealed partial class MainViewModel
 {
-    private bool CanOpen() => SelectedCamera is not null && !IsRecording;
+    private const long EdfBufferLimitBytes = 512L * 1024 * 1024;
+    private static readonly TimeSpan EdfCaptureInterval = TimeSpan.FromMilliseconds(200);
+    private readonly object _edfCaptureGate = new();
+    private readonly List<EdfFrameData> _edfCapturedFrames = [];
+    private ICamera? _edfCaptureCamera;
+    private Resolution? _edfCaptureResolution;
+    private long _edfBufferedBytes;
+    private long _edfLastSequence = -1;
+    private DateTimeOffset _edfLastCapturedAt = DateTimeOffset.MinValue;
+    private int _edfZoomMagnification;
+    private double _edfFrontLensMagnification = 1.0;
+    private string _edfCaptureCameraId = string.Empty;
+    private string _edfCaptureCameraName = string.Empty;
+    private bool _edfCaptureActive;
+    private Task? _edfSaveTask;
+
+    [ObservableProperty] private bool _isEdfCapturing;
+    [ObservableProperty] private int _edfCapturedFrameCount;
+    [ObservableProperty] private bool _isEdfPreprocessing;
+    [ObservableProperty] private bool _isEdfSaving;
+    [ObservableProperty] private int _selectedEdfAlgorithm = 1;
+    public string? LastEdfStackPath { get; private set; }
+    public EdfReportData? LastEdfPreprocessingReport { get; private set; }
+    public EdfStackImage? LastEdfStackedImage { get; private set; }
+
+    public string EdfCaptureButtonText => IsEdfSaving
+        ? "Сохраняю…"
+        : IsEdfCapturing ? $"Стоп EDF ({EdfCapturedFrameCount})"
+        : EdfCapturedFrameCount > 0 ? $"EDF ({EdfCapturedFrameCount})" : "EDF";
+    public string EdfCaptureButtonToolTip => IsEdfSaving
+        ? "Идёт автоматическое сохранение исходного EDF-стека в папку сеансов."
+        : IsEdfCapturing
+        ? "Остановить захват кадров; после остановки массив будет автоматически сохранён."
+        : EdfCapturedFrameCount > 0
+            ? "Начать новый захват фокусного стека; приложение запросит подтверждение перед заменой текущего буфера."
+            : "Начать захват кадров видеорежима для будущей EDF-обработки.";
+    public string EdfPreprocessButtonText => IsEdfPreprocessing
+        ? "Стекинг…"
+        : EdfCapturedFrameCount > 0 ? $"Стекинг ({EdfCapturedFrameCount})" : "Стекинг EDF";
+    public IReadOnlyList<EdfFrameData> EdfCapturedFrames
+    {
+        get { lock (_edfCaptureGate) return _edfCapturedFrames.ToArray(); }
+    }
+
+    private bool CanOpen() => SelectedCamera is not null && !IsRecording && !IsEdfCapturing && !IsEdfSaving;
 
     [RelayCommand(CanExecute = nameof(CanOpen))]
     private void Open()
@@ -74,6 +121,7 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanClose))]
     private void Close()
     {
+        StopEdfCapture("EDF-захват остановлен при закрытии камеры.");
         Presenter.Attach(null);
         RecordSessionEvent("camera", "Камера закрыта оператором.");
         _session.Close();
@@ -87,6 +135,8 @@ public sealed partial class MainViewModel
     partial void OnSelectedResolutionChanged(Resolution? value)
     {
         if (_syncing || value is null || !IsOpen || value == _session.Camera!.CurrentResolution) return;
+        if (IsEdfCapturing)
+            StopEdfCapture("EDF-захват остановлен: изменилось разрешение видео.");
         _session.ChangeResolution(value.Value);
         _session.Settings.VideoResolution = value;
         _preferences.VideoResolution = value;
@@ -253,7 +303,7 @@ public sealed partial class MainViewModel
         c.Gain = (ushort)Math.Round(value);
     }
 
-    private bool CanRecord() => IsOpen && (IsRecording || Ffmpeg.IsAvailable);
+    private bool CanRecord() => IsOpen && (IsRecording || (!IsEdfCapturing && !IsEdfPreprocessing && !IsEdfSaving && Ffmpeg.IsAvailable));
 
     [RelayCommand(CanExecute = nameof(CanRecord))]
     private void ToggleRecord()
@@ -273,10 +323,299 @@ public sealed partial class MainViewModel
         NotifyState();
     }
 
-    private bool CanSnapshot() => IsOpen;
+    private bool CanSnapshot() => IsOpen && !IsEdfCapturing;
 
     [RelayCommand(CanExecute = nameof(CanSnapshot))]
     private void Snapshot() => SaveCurrentFrame();
+
+    private bool CanToggleEdfCapture() => IsOpen &&
+        (IsEdfCapturing || (!IsRecording && !IsEdfPreprocessing && !IsEdfSaving));
+
+    [RelayCommand(CanExecute = nameof(CanToggleEdfCapture))]
+    private void ToggleEdfCapture()
+    {
+        if (IsEdfCapturing)
+        {
+            StopEdfCapture();
+            return;
+        }
+
+        ICamera? camera = _session.Camera;
+        if (camera is null || camera.CurrentResolution is not { } resolution) return;
+        if (EdfCapturedFrameCount > 0 && MessageBox.Show(Application.Current.MainWindow,
+            "Начать новый стек? Текущий временный буфер будет заменён. Отмена сохранит собранные кадры.",
+            "Заменить EDF-буфер", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        lock (_edfCaptureGate)
+        {
+            _edfCapturedFrames.Clear();
+            _edfBufferedBytes = 0;
+            _edfLastSequence = -1;
+            _edfLastCapturedAt = DateTimeOffset.MinValue;
+            _edfCaptureCamera = camera;
+            _edfCaptureCameraId = camera.Info.Id;
+            _edfCaptureCameraName = camera.Info.Name;
+            _edfCaptureResolution = resolution;
+            _edfZoomMagnification = CurrentObjectiveMagnification;
+            _edfFrontLensMagnification = CurrentFrontLensMagnification;
+            _edfCaptureActive = true;
+        }
+
+        camera.FrameArrived += OnEdfFrameArrived;
+        IsEdfCapturing = true;
+        EdfCapturedFrameCount = 0;
+        LastEdfPreprocessingReport = null;
+        LastEdfStackedImage = null;
+        OnPropertyChanged(nameof(LastEdfPreprocessingReport));
+        OnPropertyChanged(nameof(LastEdfStackedImage));
+        OnPropertyChanged(nameof(EdfCapturedFrames));
+        Status = $"EDF-захват начат: {resolution.Width}×{resolution.Height}, кадры копируются во временный буфер.";
+        RefreshEdfCaptureState();
+    }
+
+    [RelayCommand]
+    private void SelectEdfAlgorithm1() => SetEdfAlgorithm(1);
+
+    [RelayCommand]
+    private void SelectEdfAlgorithm2() => SetEdfAlgorithm(2);
+
+    [RelayCommand]
+    private void SelectEdfAlgorithm3() => SetEdfAlgorithm(3);
+
+    private void SetEdfAlgorithm(int algorithm)
+    {
+        SelectedEdfAlgorithm = algorithm;
+        OnPropertyChanged(nameof(IsEdfAlgorithm1Selected));
+        OnPropertyChanged(nameof(IsEdfAlgorithm2Selected));
+        OnPropertyChanged(nameof(IsEdfAlgorithm3Selected));
+        OnPropertyChanged(nameof(EdfAlgorithmDescription));
+    }
+
+    public bool IsEdfAlgorithm1Selected => SelectedEdfAlgorithm == 1;
+    public bool IsEdfAlgorithm2Selected => SelectedEdfAlgorithm == 2;
+    public bool IsEdfAlgorithm3Selected => SelectedEdfAlgorithm == 3;
+
+    public string EdfAlgorithmDescription => SelectedEdfAlgorithm switch
+    {
+        1 => "Прямое совмещение каждого кадра с эталоном на уменьшенном изображении.",
+        2 => "При слабом совпадении с эталоном использует накопленные сдвиги соседних кадров.",
+        _ => "Соседние кадры, монотонное сглаживание траектории и уточнение сдвига до пикселя.",
+    };
+
+    private bool CanPreprocessEdf() => !IsEdfCapturing && !IsEdfSaving && !IsEdfPreprocessing && EdfCapturedFrameCount > 0;
+
+    [RelayCommand(CanExecute = nameof(CanPreprocessEdf))]
+    private async Task PreprocessEdf()
+    {
+        IReadOnlyList<EdfFrameData> frames = EdfCapturedFrames;
+        if (frames.Count == 0) return;
+
+        IsEdfPreprocessing = true;
+        OnPropertyChanged(nameof(EdfPreprocessButtonText));
+        RefreshEdfCaptureState();
+        Status = $"Предварительная обработка EDF-стека: {frames.Count} кадров…";
+        var algorithm = (MicroLab.Imaging.EdfAlignmentAlgorithm)SelectedEdfAlgorithm;
+        try
+        {
+            (EdfReportData Report, EdfStackImage Image) output = await Task.Run(() =>
+            {
+                EdfReportData report = MicroLab.Imaging.EdfStackPreprocessor.Analyze(frames, algorithm);
+                EdfStackImage image = MicroLab.Imaging.EdfFocusStacker.Stack(frames, report);
+                return (report, image);
+            });
+            LastEdfPreprocessingReport = output.Report;
+            LastEdfStackedImage = output.Image;
+            OnPropertyChanged(nameof(LastEdfPreprocessingReport));
+            OnPropertyChanged(nameof(LastEdfStackedImage));
+            Status = output.Report.Summary +
+                $" Пробный стек: использовано {output.Image.FramesUsed} из {output.Image.FrameCount} кадров с компенсацией трансляционного сдвига.";
+
+            var reportWindow = new EdfPreprocessingWindow(output.Report);
+            if (Application.Current.MainWindow is { } owner) reportWindow.Owner = owner;
+            reportWindow.ShowDialog();
+            var stackWindow = new EdfStackingWindow(output.Image);
+            if (Application.Current.MainWindow is { } stackOwner) stackWindow.Owner = stackOwner;
+            stackWindow.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            Warning = "Не удалось выполнить предварительную обработку EDF: " + ex.Message;
+            Status = "Предварительная обработка EDF не завершена.";
+        }
+        finally
+        {
+            IsEdfPreprocessing = false;
+            OnPropertyChanged(nameof(EdfPreprocessButtonText));
+            RefreshEdfCaptureState();
+        }
+    }
+
+    private void StopEdfCapture(string? reason = null)
+    {
+        ICamera? camera;
+        int count;
+        long bytes;
+        EdfFrameData[] frames;
+        lock (_edfCaptureGate)
+        {
+            if (!_edfCaptureActive && !IsEdfCapturing) return;
+            _edfCaptureActive = false;
+            camera = _edfCaptureCamera;
+            _edfCaptureCamera = null;
+            count = _edfCapturedFrames.Count;
+            bytes = _edfBufferedBytes;
+            frames = _edfCapturedFrames.ToArray();
+        }
+
+        if (camera is not null) camera.FrameArrived -= OnEdfFrameArrived;
+        IsEdfCapturing = false;
+        EdfCapturedFrameCount = count;
+        OnPropertyChanged(nameof(EdfCapturedFrames));
+        string stopSummary = reason ?? $"EDF-захват остановлен: {count} кадров, {bytes / (1024.0 * 1024.0):0.0} МиБ.";
+        if (frames.Length > 0)
+        {
+            IsEdfSaving = true;
+            Status = stopSummary + " Автоматически сохраняю исходный стек…";
+            RefreshEdfCaptureState();
+            string parentDirectory = Path.Combine(_preferences.SessionDirectory, "EDF_Stacks");
+            _edfSaveTask = PersistEdfCaptureAsync(frames, parentDirectory, _edfCaptureCameraId,
+                _edfCaptureCameraName, stopSummary);
+        }
+        else
+        {
+            Status = stopSummary + " Сохранять нечего: кадры не успели попасть в буфер.";
+            RefreshEdfCaptureState();
+        }
+    }
+
+    private async Task PersistEdfCaptureAsync(EdfFrameData[] frames, string parentDirectory,
+        string cameraId, string cameraName, string stopSummary)
+    {
+        string? savedPath = null;
+        Exception? saveError = null;
+        try
+        {
+            savedPath = await Task.Run(() => MicroLab.Imaging.EdfCaptureStore.Save(
+                parentDirectory, cameraId, cameraName, frames)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            saveError = ex;
+        }
+
+        void CompleteOnUiThread()
+        {
+            IsEdfSaving = false;
+            if (savedPath is not null)
+            {
+                LastEdfStackPath = savedPath;
+                OnPropertyChanged(nameof(LastEdfStackPath));
+                Status = $"{stopSummary} Исходный EDF-стек сохранён: {savedPath}";
+            }
+            else
+            {
+                Warning = "Не удалось автоматически сохранить EDF-стек. Кадры остались в памяти: " + saveError?.Message;
+                Status = stopSummary + " Сохранение не удалось; исходный буфер оставлен в памяти.";
+            }
+            RefreshEdfCaptureState();
+        }
+
+        try
+        {
+            if (Application.Current?.Dispatcher is { HasShutdownStarted: false } dispatcher)
+                dispatcher.BeginInvoke(CompleteOnUiThread);
+        }
+        catch
+        {
+            // The stack has already been saved; the application may be closing.
+        }
+    }
+
+    private void OnEdfFrameArrived(object? sender, EventArgs e)
+    {
+        if (sender is not ICamera camera) return;
+        using FrameLease? lease = camera.AcquireLatestFrame();
+        if (lease is null) return;
+        Frame frame = lease.Frame;
+        bool stopForResolution = false;
+        bool stopForMemory = false;
+        int capturedCount = 0;
+
+        lock (_edfCaptureGate)
+        {
+            if (!_edfCaptureActive || !ReferenceEquals(camera, _edfCaptureCamera)) return;
+            if (_edfCaptureResolution is not { } expected ||
+                frame.Width != expected.Width || frame.Height != expected.Height)
+            {
+                stopForResolution = true;
+                _edfCaptureActive = false;
+            }
+            else if (frame.Sequence == _edfLastSequence ||
+                     frame.Timestamp - _edfLastCapturedAt < EdfCaptureInterval)
+            {
+                return;
+            }
+            else
+            {
+                long byteCount = checked((long)frame.Stride * frame.Height);
+                if (byteCount > int.MaxValue || _edfBufferedBytes + byteCount > EdfBufferLimitBytes)
+                {
+                    stopForMemory = true;
+                    _edfCaptureActive = false;
+                }
+                else
+                {
+                    // Keep a private, tightly sized copy: the camera's pooled frame buffer
+                    // is reused as soon as this callback's lease is released.
+                    var pixels = new byte[(int)byteCount];
+                    Buffer.BlockCopy(frame.Data, 0, pixels, 0, (int)byteCount);
+                    _edfCapturedFrames.Add(new EdfFrameData(frame.Width, frame.Height, frame.Format,
+                        frame.Stride, frame.Sequence, frame.Timestamp, _edfZoomMagnification,
+                        _edfFrontLensMagnification, pixels));
+                    _edfBufferedBytes += byteCount;
+                    _edfLastSequence = frame.Sequence;
+                    _edfLastCapturedAt = frame.Timestamp;
+                    capturedCount = _edfCapturedFrames.Count;
+                }
+            }
+        }
+
+        if (stopForResolution || stopForMemory)
+        {
+            App.Current.Dispatcher.BeginInvoke(() => StopEdfCapture(stopForResolution
+                ? "EDF-захват остановлен: разрешение кадра изменилось. Буфер сохранён."
+                : "EDF-захват остановлен: достигнут лимит временного буфера 512 МиБ."));
+            return;
+        }
+        if (capturedCount > 0)
+        {
+            App.Current.Dispatcher.BeginInvoke(() =>
+            {
+                if (!IsEdfCapturing) return;
+                EdfCapturedFrameCount = capturedCount;
+                PreprocessEdfCommand.NotifyCanExecuteChanged();
+                OnPropertyChanged(nameof(EdfPreprocessButtonText));
+                OnPropertyChanged(nameof(EdfCapturedFrames));
+                OnPropertyChanged(nameof(EdfCaptureButtonText));
+                OnPropertyChanged(nameof(EdfCaptureButtonToolTip));
+            });
+        }
+    }
+
+    private void RefreshEdfCaptureState()
+    {
+        OnPropertyChanged(nameof(EdfCaptureButtonText));
+        OnPropertyChanged(nameof(EdfCaptureButtonToolTip));
+        OnPropertyChanged(nameof(EdfPreprocessButtonText));
+        OnPropertyChanged(nameof(CanChangeResolution));
+        OnPropertyChanged(nameof(CanChangeCamera));
+        ToggleEdfCaptureCommand.NotifyCanExecuteChanged();
+        PreprocessEdfCommand.NotifyCanExecuteChanged();
+        ToggleRecordCommand.NotifyCanExecuteChanged();
+        SnapshotCommand.NotifyCanExecuteChanged();
+        OpenCommand.NotifyCanExecuteChanged();
+    }
 
     private void ApplySettings()
     {
@@ -312,6 +651,7 @@ public sealed partial class MainViewModel
         _logger?.LogError("Camera fault {FaultKind}: {FaultMessage}", fault.Kind, fault.Message);
         App.Current.Dispatcher.BeginInvoke(() =>
         {
+            StopEdfCapture("EDF-захват остановлен из-за сбоя камеры.");
             Presenter.Attach(null);
             RecordSessionEvent("camera", "Сбой камеры: " + fault.Message);
             Status = "Сбой камеры; выполняется переподключение…";

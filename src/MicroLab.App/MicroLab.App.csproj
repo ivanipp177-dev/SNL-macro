@@ -7,6 +7,9 @@
     <RootNamespace>MicroLab.App</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets\field-diaphragm-alignment.png" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />

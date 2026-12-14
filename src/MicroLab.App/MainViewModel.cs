@@ -66,7 +66,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _calibrationService.ReplaceRecords(_preferences.Calibrations);
         foreach (ObjectiveProfile objective in _preferences.Objectives)
             Objectives.Add(objective.Clone());
+        foreach (double magnification in _preferences.FrontLensMagnifications)
+            FrontLensMagnifications.Add(magnification);
         _currentObjectiveMagnification = _preferences.CurrentObjectiveMagnification;
+        _currentFrontLensMagnification = _preferences.SelectedFrontLensMagnification;
+        RefreshPreviewMagnifications();
         _session.Settings.SnapshotDirectory = _preferences.SessionDirectory;
         _session.Settings.SnapshotPrefix = _preferences.SnapshotPrefix;
         _session.Settings.OutputDirectory = _preferences.VideoDirectory;
@@ -104,6 +108,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<CameraInfo> Cameras { get; } = [];
     public ObservableCollection<Resolution> Resolutions { get; } = [];
     public ObservableCollection<ObjectiveProfile> Objectives { get; } = [];
+    public ObservableCollection<int> PreviewMagnifications { get; } = [];
+    public ObservableCollection<double> FrontLensMagnifications { get; } = [];
     public ObservableCollection<MeasurementResultRow> MeasurementResultRows { get; } = [];
     public bool HasMeasurementResults => MeasurementResultRows.Count > 0;
     public IReadOnlyList<CodecItem> Codecs { get; }
@@ -112,6 +118,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private Resolution? _selectedResolution;
     [ObservableProperty] private WorkspaceTab? _selectedWorkspaceTab;
     [ObservableProperty] private int _currentObjectiveMagnification = 4;
+    [ObservableProperty] private double _currentFrontLensMagnification = 1.0;
     [ObservableProperty] private bool _isLineMeasurementMode;
     [ObservableProperty] private bool _isCircleMeasurementMode;
     [ObservableProperty] private bool _isEllipseMeasurementMode;
@@ -145,8 +152,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _whiteBalanceChecked;
 
     public bool IsOpen => _session.Camera is not null;
+    public bool IsStereoMicroscope => _preferences.MicroscopeType == MicroscopeDesignType.Stereo;
     public bool IsRecording => _session.IsRecording;
-    public bool CanChangeResolution => IsOpen && !IsRecording;
+    public bool CanChangeCamera => !IsRecording && !IsEdfCapturing && !IsEdfSaving;
+    public bool CanChangeResolution => IsOpen && !IsRecording && !IsEdfCapturing && !IsEdfSaving;
     public string ExposureDisplayText => FormatExposure(ExposureMs);
     public string ToneLabel => $"Тон, °: {Tone:0}";
     public string SaturationLabel => $"Насыщенность, %: {Saturation:0}";
@@ -180,13 +189,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get
         {
             CalibrationLookup lookup = GetCurrentCalibrationLookup();
+            if (_preferences.MicroscopeType == MicroscopeDesignType.Stereo && lookup.Scale is null)
+                return $"Выполните калибровку по линейке с делениями 1 мм для зума {CurrentObjectiveMagnification}× и фронтальной линзы {CurrentFrontLensMagnification:0.##}×.";
             if (lookup.Scale is not null && ToUniformScale(lookup.Scale) <= 0)
                 return "Калибровка содержит разные масштабы X/Y; измерения сейчас требуют одинакового масштаба по обеим осям.";
             if (ToUniformScale(lookup.Scale) <= 0)
                 return $"Сначала откалибруйте объектив {CurrentObjectiveMagnification}× для этой камеры.";
-            return lookup.Status == CalibrationValidityStatus.AssumedCropSamePixelPitch
-                ? "Используется калибровка другого разрешения: предполагается обрезка кадра без изменения размера пикселя."
-                : "Нарисуйте линию: нажмите левую кнопку в начале, отпустите в конце.";
+            if (lookup.Status == CalibrationValidityStatus.AssumedResolutionRescaling)
+                return "Используется оценка по калибровке другого разрешения: масштаб пересчитан по соотношению размеров кадра и увеличений оптики.";
+            if (lookup.Status == CalibrationValidityStatus.AssumedCropSamePixelPitch)
+                return "Используется калибровка другого кадрирования без изменения масштаба пикселя.";
+            return "Нарисуйте линию: нажмите левую кнопку в начале, отпустите в конце.";
         }
     }
 
@@ -248,7 +261,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else if (!supported.Contains(resolution))
             return new CalibrationLookup(null, null, CalibrationValidityStatus.UnsupportedResolution);
 
-        var context = new OpticalSystemContext(cameraId, objective, _preferences.CMountMagnification, supported);
+        var calibrationMode = _preferences.MicroscopeType == MicroscopeDesignType.Stereo
+            ? CalibrationMicroscopeMode.Stereo
+            : CalibrationMicroscopeMode.Revolver;
+        double frontLens = calibrationMode == CalibrationMicroscopeMode.Stereo
+            ? CurrentFrontLensMagnification
+            : 1.0;
+        var context = new OpticalSystemContext(cameraId, objective, _preferences.CMountMagnification,
+            supported, calibrationMode, frontLens);
         var validation = _calibrationService.Validate(context, resolution);
         CalibrationScale? scale = validation.IsValid
             ? _calibrationService.GetScaleForCurrentMode(context, resolution)
@@ -362,9 +382,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnCurrentObjectiveMagnificationChanged(int value)
     {
+        if (IsEdfCapturing && value != _edfZoomMagnification)
+            StopEdfCapture("EDF-захват остановлен: изменилось увеличение зума.");
         _preferences.CurrentObjectiveMagnification = value;
         _preferences.Save();
         NotifyCalibrationState();
+    }
+
+    partial void OnCurrentFrontLensMagnificationChanged(double value)
+    {
+        if (!FrontLensMagnifications.Contains(value)) return;
+        if (IsEdfCapturing && Math.Abs(value - _edfFrontLensMagnification) >= 1e-9)
+            StopEdfCapture("EDF-захват остановлен: изменилась фронтальная линза.");
+        _preferences.SelectedFrontLensMagnification = value;
+        _preferences.Save();
+        NotifyCalibrationState();
+    }
+
+    private void RefreshPreviewMagnifications()
+    {
+        PreviewMagnifications.Clear();
+        IEnumerable<int> available = _preferences.MicroscopeType == MicroscopeDesignType.Revolver
+            ? Objectives.Select(objective => objective.Magnification)
+            : _preferences.StereoMagnifications;
+        foreach (int value in available.Distinct().Order()) PreviewMagnifications.Add(value);
+        if (PreviewMagnifications.Count > 0 && !PreviewMagnifications.Contains(CurrentObjectiveMagnification))
+            CurrentObjectiveMagnification = PreviewMagnifications[0];
+        OnPropertyChanged(nameof(IsStereoMicroscope));
     }
 
     private void NotifyState()
@@ -372,8 +416,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsOpen));
         OnPropertyChanged(nameof(IsRecording));
         OnPropertyChanged(nameof(CanChangeResolution));
+        OnPropertyChanged(nameof(CanChangeCamera));
         OpenCommand.NotifyCanExecuteChanged();
         CloseCommand.NotifyCanExecuteChanged();
+        ToggleEdfCaptureCommand.NotifyCanExecuteChanged();
+        PreprocessEdfCommand.NotifyCanExecuteChanged();
         ToggleRecordCommand.NotifyCanExecuteChanged();
         SnapshotCommand.NotifyCanExecuteChanged();
         NotifyCalibrationState();
@@ -412,7 +459,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void OpenCameraFromSettings(CameraInfo? camera, Resolution? videoResolution, Resolution? photoResolution)
     {
-        if (camera is null || IsRecording) return;
+        if (camera is null || IsRecording || IsEdfCapturing) return;
         if (videoResolution is { } video && camera.Resolutions.Contains(video))
             _session.Settings.VideoResolution = video;
         if (photoResolution is { } photo && camera.Resolutions.Contains(photo))
@@ -441,6 +488,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         _timer.Stop();
+        StopEdfCapture("EDF-захват остановлен при закрытии приложения.");
+        try { _edfSaveTask?.GetAwaiter().GetResult(); }
+        catch { /* сохранение уже сообщило об ошибке или приложение закрывается */ }
         if (IsSessionActive) EndSession();
         _session.CameraFaulted -= OnCameraFaulted;
         _session.CameraReconnected -= OnCameraReconnected;

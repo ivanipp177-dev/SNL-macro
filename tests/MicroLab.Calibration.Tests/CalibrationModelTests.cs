@@ -73,6 +73,18 @@ public sealed class CalibrationModelTests
     }
 
     [Fact]
+    public void CalibrationRecordWithoutStereoFieldsDeserializesAsRevolver()
+    {
+        const string json = """{"Key":{"CameraId":"camera-old","ObjectiveMagnification":10,"Width":640,"Height":480},"MicrometersPerPixelX":0.2,"MicrometersPerPixelY":0.2,"CalibratedAt":"2026-01-01T00:00:00+00:00"}""";
+
+        var restored = JsonSerializer.Deserialize<CalibrationRecord>(json);
+
+        Assert.NotNull(restored);
+        Assert.Equal(CalibrationMicroscopeMode.Revolver, restored.Key.MicroscopeMode);
+        Assert.Equal(1.0, restored.Key.FrontLensMagnification);
+    }
+
+    [Fact]
     public void LegacySettingsMigrationCopiesOldUniformScaleToBothAxes()
     {
         var legacy = new LegacyCalibrationEntry(20, 1920, 1080, 0.125, DateTimeOffset.UtcNow);

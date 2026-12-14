@@ -36,7 +36,7 @@ public sealed class CalibrationServiceTests
     }
 
     [Fact]
-    public void UnknownResolutionUsesExplicitCropAssumptionWithoutWidthRescaling()
+    public void HigherOutputResolutionRescalesMicrometersPerPixelByPixelDensity()
     {
         var service = new CalibrationService([CreateRecord(Hd, x: 0.2, y: 0.2)]);
         var context = CreateContext(extraSupported: FullHd);
@@ -45,9 +45,9 @@ public sealed class CalibrationServiceTests
         var validation = service.Validate(context, FullHd);
 
         Assert.NotNull(scale);
-        Assert.Equal(0.2, scale.MicrometersPerPixelX);
-        Assert.Equal(0.2, scale.MicrometersPerPixelY);
-        Assert.Equal(CalibrationValidityStatus.AssumedCropSamePixelPitch, validation.Status);
+        Assert.Equal(0.1, scale.MicrometersPerPixelX, 12);
+        Assert.Equal(0.1, scale.MicrometersPerPixelY, 12);
+        Assert.Equal(CalibrationValidityStatus.AssumedResolutionRescaling, validation.Status);
         Assert.True(validation.IsValid);
         Assert.False(validation.IsExact);
     }
@@ -112,6 +112,50 @@ public sealed class CalibrationServiceTests
         Assert.Equal(scale, service.GetScaleForImage(key, scale, new CalibrationResolution(640, 480)));
         Assert.Null(service.GetScaleForImage(key, scale, new CalibrationResolution(1280, 720)));
         Assert.Null(service.GetScaleForImage(null, scale, new CalibrationResolution(640, 480)));
+    }
+
+    [Fact]
+    public void StereoCalibrationIsIsolatedAndExtrapolatedAcrossZoomAndFrontLens()
+    {
+        var savedKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height,
+            CalibrationMicroscopeMode.Stereo, 0.75);
+        var service = new CalibrationService([
+            new CalibrationRecord(savedKey, 5.0, 5.0, DateTimeOffset.UtcNow),
+            CreateRecord(Hd, x: 0.01, y: 0.01),
+        ]);
+        var zoomFour = new OpticalSystemContext("camera-1", 4, null, [Hd],
+            CalibrationMicroscopeMode.Stereo, 0.75);
+        var otherFrontLens = new OpticalSystemContext("camera-1", 4, null, [Hd],
+            CalibrationMicroscopeMode.Stereo, 1.0);
+        var revolver = CreateContext();
+
+        CalibrationScale? extrapolated = service.GetScaleForCurrentMode(zoomFour, Hd);
+
+        Assert.NotNull(extrapolated);
+        Assert.Equal(2.5, extrapolated.MicrometersPerPixelX);
+        Assert.Equal(2.5, extrapolated.MicrometersPerPixelY);
+        Assert.Equal(CalibrationValidityStatus.AssumedResolutionRescaling,
+            service.Validate(zoomFour, Hd).Status);
+        CalibrationScale? lensExtrapolated = service.GetScaleForCurrentMode(otherFrontLens, Hd);
+        Assert.NotNull(lensExtrapolated);
+        Assert.Equal(1.875, lensExtrapolated.MicrometersPerPixelX);
+        var zoomFour4k = new OpticalSystemContext("camera-1", 4, null, [Hd, FullHd],
+            CalibrationMicroscopeMode.Stereo, 1.0);
+        Assert.Equal(0.9375, service.GetScaleForCurrentMode(zoomFour4k, FullHd)?.MicrometersPerPixelX);
+        Assert.Equal(0.01, service.GetScaleForCurrentMode(revolver, Hd)?.MicrometersPerPixelX);
+    }
+
+    [Fact]
+    public void StereoAndRevolverCalibrationKeysNeverCollide()
+    {
+        var revolverKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height);
+        var stereoKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height,
+            CalibrationMicroscopeMode.Stereo, 1.0);
+        var differentLens = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height,
+            CalibrationMicroscopeMode.Stereo, 2.0);
+
+        Assert.NotEqual(revolverKey, stereoKey);
+        Assert.NotEqual(stereoKey, differentLens);
     }
 
     [Fact]

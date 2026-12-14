@@ -226,12 +226,15 @@ public partial class MainWindow : Window
         if (!_vm.IsAdmin) return;
         var dialog = new CalibrationWindow(_vm.GetCalibrationImage(), _vm.GetCalibrationRecords(),
             _vm.GetCalibrationCameraId(), _vm.CurrentObjectiveMagnification, _vm.Objectives,
-            _vm.GetCalibrationSupportedResolutions()) { Owner = this };
+            _vm.GetCalibrationSupportedResolutions(), _vm.IsStereoMicroscope, _vm.PreviewMagnifications,
+            _vm.FrontLensMagnifications, _vm.CurrentFrontLensMagnification) { Owner = this };
         if (dialog.ShowDialog() == true)
             RunFileAction(() =>
             {
                 _vm.SaveCalibrationRecords(dialog.CalibrationRecords);
                 _vm.CurrentObjectiveMagnification = dialog.SelectedObjectiveMagnification;
+                if (_vm.IsStereoMicroscope)
+                    _vm.CurrentFrontLensMagnification = dialog.SelectedFrontLensMagnification;
             });
     }
 

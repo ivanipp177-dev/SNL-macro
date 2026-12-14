@@ -1,0 +1,34 @@
+<Window x:Class="MicroLab.App.EdfPreprocessingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Предобработка EDF-стека" Width="920" Height="560"
+        MinWidth="780" MinHeight="420" WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="SummaryText" Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,12"
+                   Foreground="#FF23466B" FontWeight="SemiBold"/>
+        <DataGrid x:Name="FramesGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single"
+                  HeadersVisibility="Column" GridLinesVisibility="All">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="№ кадра" Binding="{Binding FrameNumber}" Width="70"/>
+                <DataGridTextColumn Header="Время" Binding="{Binding TimeLabel}" Width="100"/>
+                <DataGridTextColumn Header="Резкость" Binding="{Binding SharpnessLabel}" Width="90"/>
+                <DataGridTextColumn Header="Коррекция X, Y" Binding="{Binding ShiftLabel}" Width="120"/>
+                <DataGridTextColumn Header="Совмещение" Binding="{Binding CorrelationLabel}" Width="100"/>
+                <DataGridTextColumn Header="Сходство с эталоном" Binding="{Binding SimilarityLabel}" Width="145"/>
+                <DataGridTextColumn Header="Оценка" Binding="{Binding Note}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+            <TextBlock Text="Сдвиги — оценка трансляции относительно самого резкого кадра. Кадры не удаляются и не изменяются."
+                       TextWrapping="Wrap" Foreground="#FF626B75" VerticalAlignment="Center"/>
+            <Button Content="Закрыть" IsDefault="True" IsCancel="True" MinWidth="100"
+                    Padding="12,6" Margin="12,0,0,0" DockPanel.Dock="Right"/>
+        </DockPanel>
+    </Grid>
+</Window>

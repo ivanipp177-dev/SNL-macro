@@ -36,6 +36,10 @@ internal sealed class AppPreferences
     public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
     public int CurrentObjectiveMagnification { get; set; } = 4;
     public List<ObjectiveProfile> Objectives { get; set; } = ObjectiveProfile.CreateDefaults();
+    public MicroscopeDesignType MicroscopeType { get; set; } = MicroscopeDesignType.Revolver;
+    public List<int> StereoMagnifications { get; set; } = [1, 2, 3, 4, 5, 6];
+    public List<double> FrontLensMagnifications { get; set; } = [0.75, 1.0, 2.0];
+    public double SelectedFrontLensMagnification { get; set; } = 1.0;
     public double? CMountMagnification { get; set; }
     public int MeasurementSignificantDigits { get; set; } = 2;
     public string MeasurementLineColorHex { get; set; } = "#FFFFFF00";
@@ -142,8 +146,35 @@ internal sealed class AppPreferences
                 .ToList();
             if (preferences.Objectives.Count == 0)
                 preferences.Objectives = ObjectiveProfile.CreateDefaults();
-            if (preferences.Objectives.All(objective => objective.Magnification != preferences.CurrentObjectiveMagnification))
-                preferences.CurrentObjectiveMagnification = preferences.Objectives[0].Magnification;
+            if (!Enum.IsDefined(preferences.MicroscopeType))
+                preferences.MicroscopeType = MicroscopeDesignType.Revolver;
+            preferences.StereoMagnifications ??= [1, 2, 3, 4, 5, 6];
+            preferences.StereoMagnifications = preferences.StereoMagnifications
+                .Where(value => value > 0)
+                .Distinct()
+                .Order()
+                .ToList();
+            if (preferences.StereoMagnifications.Count == 0)
+                preferences.StereoMagnifications = [1, 2, 3, 4, 5, 6];
+            preferences.FrontLensMagnifications ??= [0.75, 1.0, 2.0];
+            preferences.FrontLensMagnifications = preferences.FrontLensMagnifications
+                .Where(value => double.IsFinite(value) && value > 0)
+                .Distinct()
+                .Order()
+                .ToList();
+            if (preferences.FrontLensMagnifications.Count == 0)
+                preferences.FrontLensMagnifications = [0.75, 1.0, 2.0];
+            if (!preferences.FrontLensMagnifications.Contains(preferences.SelectedFrontLensMagnification))
+                preferences.SelectedFrontLensMagnification = preferences.FrontLensMagnifications.Contains(1.0)
+                    ? 1.0
+                    : preferences.FrontLensMagnifications[0];
+            bool selectedMagnificationAvailable = preferences.MicroscopeType == MicroscopeDesignType.Revolver
+                ? preferences.Objectives.Any(objective => objective.Magnification == preferences.CurrentObjectiveMagnification)
+                : preferences.StereoMagnifications.Contains(preferences.CurrentObjectiveMagnification);
+            if (!selectedMagnificationAvailable)
+                preferences.CurrentObjectiveMagnification = preferences.MicroscopeType == MicroscopeDesignType.Revolver
+                    ? preferences.Objectives[0].Magnification
+                    : preferences.StereoMagnifications[0];
             if (preferences.CMountMagnification is { } cMount &&
                 (!double.IsFinite(cMount) || cMount < 0.30 || cMount > 2.50))
                 preferences.CMountMagnification = null;

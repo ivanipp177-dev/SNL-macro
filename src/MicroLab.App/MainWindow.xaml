@@ -8,7 +8,7 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <Style x:Key="ObjectiveSelectorStyle" TargetType="ListBoxItem">
-            <Setter Property="Width" Value="42"/>
+            <Setter Property="Width" Value="40"/>
             <Setter Property="Height" Value="42"/>
             <Setter Property="Margin" Value="2"/>
             <Setter Property="Padding" Value="0"/>
@@ -59,6 +59,22 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="FieldDiaphragmAlignmentImageStyle" TargetType="Image">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Step.IllustrationKey}" Value="field-diaphragm-alignment">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="FieldDiaphragmAlignmentCaptionStyle" TargetType="TextBlock">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Step.IllustrationKey}" Value="field-diaphragm-alignment">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate DataType="{x:Type local:LivePreviewTab}">
             <wpf:CameraView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                             Presenter="{Binding DataContext.Presenter, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
@@ -81,6 +97,14 @@
                     <TextBlock Text="{Binding Step.Title}" FontSize="24" FontWeight="SemiBold" Margin="0,4,0,8" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding Step.Summary}" FontSize="15" Foreground="#FF46525E" TextWrapping="Wrap" Margin="0,0,0,14"/>
                     <local:KohlerIlluminationDiagram Margin="0,0,0,16" Style="{StaticResource KohlerDiagramStyle}"/>
+                    <Image Source="pack://application:,,,/MicroLab;component/Assets/field-diaphragm-alignment.png"
+                           Style="{StaticResource FieldDiaphragmAlignmentImageStyle}"
+                           Stretch="Uniform" MaxWidth="720" MaxHeight="250" HorizontalAlignment="Center"
+                           Margin="0,0,0,4"/>
+                    <TextBlock Text="Пример выравнивания изображения полевой диафрагмы."
+                               Style="{StaticResource FieldDiaphragmAlignmentCaptionStyle}"
+                               Foreground="#FF65717D" FontStyle="Italic" HorizontalAlignment="Center"
+                               Margin="0,0,0,16"/>
                     <ItemsControl ItemsSource="{Binding Step.Instructions}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -222,9 +246,8 @@
                 <GroupBox Grid.Row="0" Header="Предпросмотр"
                           HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}" Margin="8,8,8,4">
                     <StackPanel>
-                        <ListBox ItemsSource="{Binding Objectives}"
-                                 SelectedValuePath="Magnification"
-                                 SelectedValue="{Binding CurrentObjectiveMagnification, Mode=TwoWay}"
+                        <ListBox ItemsSource="{Binding PreviewMagnifications}"
+                                 SelectedItem="{Binding CurrentObjectiveMagnification, Mode=TwoWay}"
                                  ItemContainerStyle="{StaticResource ObjectiveSelectorStyle}"
                                  FocusVisualStyle="{x:Null}"
                                  HorizontalAlignment="Center" BorderThickness="0" Background="Transparent"
@@ -236,18 +259,31 @@
                             </ListBox.ItemsPanel>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Magnification, StringFormat={}{0}×}"
+                                    <TextBlock Text="{Binding StringFormat={}{0}×}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8"
+                                    Visibility="{Binding IsStereoMicroscope, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Фронтальная линза:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <ComboBox ItemsSource="{Binding FrontLensMagnifications}"
+                                      SelectedItem="{Binding CurrentFrontLensMagnification, Mode=TwoWay}"
+                                      Width="76" MinHeight="28" ToolTip="Текущее увеличение фронтальной линзы">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding StringFormat={}{0:0.##}×}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
                         <Border Height="130" Background="#FF171717" BorderBrush="#FF777777" BorderThickness="1">
                             <local:ViewportThumbnail Source="{Binding MiniPreviewSource}"
                                                      ViewportRect="{Binding MiniViewportRect}"
                                                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
                         </Border>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                                 <StackPanel.Style>
                                     <Style TargetType="StackPanel">
                                         <Setter Property="Visibility" Value="Visible"/>
@@ -258,7 +294,8 @@
                                         </Style.Triggers>
                                     </Style>
                                 </StackPanel.Style>
-                                <Button Command="{Binding SnapshotCommand}" MinWidth="105" Padding="10,6" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Button Command="{Binding SnapshotCommand}" MinWidth="86" Padding="7,5" Margin="0,0,6,0">
                                     <StackPanel Orientation="Horizontal">
                                         <Viewbox Width="19" Height="19" Margin="0,0,7,0">
                                             <Canvas Width="24" Height="24">
@@ -271,7 +308,7 @@
                                         <TextBlock Text="Фото" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                                <Button Command="{Binding ToggleRecordCommand}" MinWidth="105" Padding="10,6">
+                                <Button Command="{Binding ToggleRecordCommand}" MinWidth="86" Padding="7,5" Margin="0,0,6,0">
                                     <StackPanel Orientation="Horizontal">
                                         <ContentControl Content="{Binding IsRecording}" Width="18" Height="18" Margin="0,0,7,0">
                                             <ContentControl.Style>
@@ -288,6 +325,60 @@
                                         <TextBlock Text="Видео" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
+                                    <Button Command="{Binding ToggleEdfCaptureCommand}"
+                                            Content="{Binding EdfCaptureButtonText}"
+                                            ToolTip="{Binding EdfCaptureButtonToolTip}"
+                                            MinWidth="96" Padding="7,5" Margin="0,0,6,0"/>
+                                    <Button Command="{Binding PreprocessEdfCommand}"
+                                            Content="{Binding EdfPreprocessButtonText}"
+                                            ToolTip="Предварительный анализ и пробный стекинг с компенсацией сдвига. Допуск соседнего кадра в зоне резкости — до 12%, без смешивания пикселей. Исходный стек не изменяется."
+                                            MinWidth="124" Padding="7,5"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0"
+                                            ToolTip="{Binding EdfAlgorithmDescription}">
+                                    <TextBlock Text="Алгоритм EDF:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
+                                    <Button Content="1" Command="{Binding SelectEdfAlgorithm1Command}" Width="26" Height="24" Padding="0" Margin="1">
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Setter Property="Background" Value="#FFE9EDF2"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEdfAlgorithm1Selected}" Value="True">
+                                                        <Setter Property="Background" Value="#FF8CC8F2"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="2" Command="{Binding SelectEdfAlgorithm2Command}" Width="26" Height="24" Padding="0" Margin="1">
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Setter Property="Background" Value="#FFE9EDF2"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEdfAlgorithm2Selected}" Value="True">
+                                                        <Setter Property="Background" Value="#FF8CC8F2"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="3" Command="{Binding SelectEdfAlgorithm3Command}" Width="26" Height="24" Padding="0" Margin="1">
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Setter Property="Background" Value="#FFE9EDF2"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEdfAlgorithm3Selected}" Value="True">
+                                                        <Setter Property="Background" Value="#FF8CC8F2"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </StackPanel>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
                                         Visibility="{Binding IsSnapshotSelected, Converter={StaticResource BoolToVis}}">
@@ -305,7 +396,7 @@
                             <StackPanel Margin="8,4,8,8">
                                 <TextBlock Text="Камера"/>
                                 <ComboBox ItemsSource="{Binding Cameras}" SelectedItem="{Binding SelectedCamera}"
-                                          IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
+                                          IsEnabled="{Binding CanChangeCamera}"/>
                                 <TextBlock Text="Разрешение" Margin="0,6,0,2"/>
                                 <ComboBox ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}"
                                           IsEnabled="{Binding CanChangeResolution}"/>
@@ -488,22 +579,36 @@
                                                 <DataTemplate>
                                                     <Border BorderBrush="#FFE1E7ED" BorderThickness="1" CornerRadius="5"
                                                             Padding="8" Margin="0,0,0,7">
+                                                        <Border.Style>
+                                                            <Style TargetType="{x:Type Border}">
+                                                                <Setter Property="Background" Value="Transparent"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                        <Setter Property="Background" Value="#FFE8F2FC"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
                                                         <Grid>
                                                             <Grid.ColumnDefinitions>
                                                                 <ColumnDefinition Width="*"/>
                                                                 <ColumnDefinition Width="Auto"/>
                                                             </Grid.ColumnDefinitions>
-                                                            <StackPanel>
-                                                                <CheckBox IsChecked="{Binding IsCompleted, Mode=TwoWay}"
-                                                                          Content="{Binding Title}" FontWeight="SemiBold"
-                                                                          TextElement.Foreground="#FF263746"/>
-                                                                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap"
-                                                                           Foreground="#FF59636E" Margin="22,4,0,0"/>
-                                                            </StackPanel>
-                                                            <Button Grid.Column="1" Content="Подробно" Padding="8,4"
-                                                                    VerticalAlignment="Top" Margin="8,0,0,0"
-                                                                    Command="{Binding DataContext.OpenMethodStepCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                                                                    CommandParameter="{Binding}"/>
+                                                            <Button Command="{Binding DataContext.OpenMethodStepCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                                    CommandParameter="{Binding}" Background="Transparent" BorderThickness="0"
+                                                                    Padding="0" Margin="0" HorizontalContentAlignment="Stretch"
+                                                                    FocusVisualStyle="{x:Null}">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
+                                                                               Foreground="#FF263746" TextWrapping="Wrap"/>
+                                                                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap"
+                                                                               Foreground="#FF59636E" Margin="0,4,0,0"/>
+                                                                </StackPanel>
+                                                            </Button>
+                                                            <CheckBox Grid.Column="1" Content="Выполнено"
+                                                                      IsChecked="{Binding IsCompleted, Mode=TwoWay}"
+                                                                      VerticalAlignment="Top" Margin="8,0,0,0"
+                                                                      ToolTip="Отметить выполнение пункта"/>
                                                         </Grid>
                                                     </Border>
                                                 </DataTemplate>

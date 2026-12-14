@@ -21,20 +21,29 @@ public partial class CalibrationWindow : Window
     private readonly string? _cameraId;
     private readonly int[] _objectiveMagnifications;
     private readonly Resolution[] _supportedResolutions;
+    private readonly bool _isStereo;
+    private readonly double[] _frontLensMagnifications;
     private readonly Dictionary<DataGridColumn, Resolution> _resolutionColumns = [];
     private readonly ObservableCollection<CalibrationTableRow> _rows = [];
     private DataGridColumn? _selectedResolutionColumn;
 
     public CalibrationWindow(BitmapSource? currentImage, IEnumerable<CalibrationRecordModel> existingRecords,
         string? cameraId, int selectedObjectiveMagnification, IEnumerable<ObjectiveProfile> objectives,
-        IEnumerable<Resolution> supportedResolutions)
+        IEnumerable<Resolution> supportedResolutions,
+        bool isStereo = false, IEnumerable<int>? stereoMagnifications = null,
+        IEnumerable<double>? frontLensMagnifications = null, double selectedFrontLensMagnification = 1.0)
     {
         InitializeComponent();
+        _isStereo = isStereo;
+        _frontLensMagnifications = (frontLensMagnifications ?? [selectedFrontLensMagnification])
+            .Where(value => double.IsFinite(value) && value > 0).Distinct().Order().ToArray();
+        if (_frontLensMagnifications.Length == 0) _frontLensMagnifications = [1.0];
         _currentImage = currentImage;
         _records = existingRecords.ToList();
         _cameraId = string.IsNullOrWhiteSpace(cameraId) ? null : cameraId.Trim();
-        _objectiveMagnifications = objectives
-            .Select(objective => objective.Magnification)
+        _objectiveMagnifications = (isStereo
+                ? (stereoMagnifications ?? [selectedObjectiveMagnification])
+                : objectives.Select(objective => objective.Magnification))
             .Where(magnification => magnification > 0)
             .Distinct()
             .Order()
@@ -49,12 +58,24 @@ public partial class CalibrationWindow : Window
             .ThenBy(resolution => resolution.Width)
             .ToArray();
 
-        ObjectiveComboBox.ItemsSource = _objectiveMagnifications
-            .Select(magnification => new ObjectiveProfile { Magnification = magnification })
-            .ToArray();
-        ObjectiveComboBox.SelectedValue = _objectiveMagnifications.Contains(selectedObjectiveMagnification)
+        ObjectiveComboBox.ItemsSource = _objectiveMagnifications;
+        ObjectiveComboBox.SelectedItem = _objectiveMagnifications.Contains(selectedObjectiveMagnification)
             ? selectedObjectiveMagnification
             : _objectiveMagnifications[0];
+        if (_isStereo)
+        {
+            TargetMagnificationLabel.Text = "Увеличение зума для калибровочного снимка";
+            CurrentImageRadio.Content = "Текущее изображение линейки с делениями 1 мм";
+            SelectedObjectiveRadio.Content = "Только для этого увеличения зума";
+            FrontLensPanel.Visibility = Visibility.Visible;
+            FrontLensComboBox.ItemsSource = _frontLensMagnifications;
+            FrontLensComboBox.SelectedItem = _frontLensMagnifications
+                .FirstOrDefault(value => Math.Abs(value - selectedFrontLensMagnification) < 1e-9);
+            if (FrontLensComboBox.SelectedItem is null) FrontLensComboBox.SelectedItem = _frontLensMagnifications[0];
+            AllObjectivesRadio.Content = "Экстраполировать на все увеличения зума";
+            AllObjectivesRadio.ToolTip = "Масштаб пересчитывается обратно пропорционально кратности зума; фронтальная линза включена в расчёт.";
+            AllObjectivesRadio.IsChecked = true;
+        }
         CalibrationGrid.ItemsSource = _rows;
 
         if (_currentImage is null)
@@ -72,13 +93,15 @@ public partial class CalibrationWindow : Window
 
     public IReadOnlyList<CalibrationRecordModel> CalibrationRecords => _records;
     public int SelectedObjectiveMagnification =>
-        ObjectiveComboBox.SelectedValue is int value ? value : _objectiveMagnifications[0];
+        ObjectiveComboBox.SelectedItem is int value ? value : _objectiveMagnifications[0];
+    public double SelectedFrontLensMagnification =>
+        FrontLensComboBox.SelectedItem is double value ? value : _frontLensMagnifications[0];
 
     private void BrowseImage_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Выбрать изображение микрометра",
+            Title = _isStereo ? "Выбрать изображение линейки с делениями 1 мм" : "Выбрать изображение микрометра",
             Filter = "Изображения|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|Все файлы|*.*",
             CheckFileExists = true,
             Multiselect = false,
@@ -98,17 +121,21 @@ public partial class CalibrationWindow : Window
             string cameraId = _cameraId ??
                 throw new InvalidOperationException("Выберите камеру или калибруйте снимок, содержащий ID камеры.");
             byte[] grayscale = ToGrayscalePixels(image);
-            var result = MicroLab.Calibration.MicrometerCalibrationAnalyzer.Analyze(grayscale, image.PixelWidth, image.PixelHeight);
+            var result = MicroLab.Calibration.MicrometerCalibrationAnalyzer.Analyze(grayscale, image.PixelWidth,
+                image.PixelHeight, _isStereo ? 1000.0 : 10.0);
             int selectedObjective = SelectedObjectiveMagnification;
+            double selectedFrontLens = SelectedFrontLensMagnification;
             int[] magnifications = AllObjectivesRadio.IsChecked == true
                 ? _objectiveMagnifications
                 : [selectedObjective];
 
             foreach (int magnification in magnifications)
             {
-                // Пока сохраняем существующее поведение оценки масштаба для остальных объективов.
+                // Экстраполяция по отношению зумов сохраняет выбранную фронтальную линзу.
                 double scaleFactor = (double)selectedObjective / magnification;
-                var key = new CalibrationKey(cameraId, magnification, image.PixelWidth, image.PixelHeight);
+                var key = new CalibrationKey(cameraId, magnification, image.PixelWidth, image.PixelHeight,
+                    _isStereo ? CalibrationMicroscopeMode.Stereo : CalibrationMicroscopeMode.Revolver,
+                    _isStereo ? selectedFrontLens : 1.0);
                 double scale = result.MicrometersPerPixel * scaleFactor;
                 var record = new CalibrationRecordModel(key, scale, scale, DateTimeOffset.Now);
                 int existingIndex = _records.FindIndex(item => item.Key == key);
@@ -121,9 +148,12 @@ public partial class CalibrationWindow : Window
                 $"Распознано отметок: {result.DetectedMarks}; крайние отметки разделены {result.MinimumIntervals} минимальными интервалами. " +
                 $"Проекция между ними: {result.DistanceBetweenExtremeMarksPixels:0.0} px; шаг: {result.MarkPitchPixels:0.0} px; " +
                 $"наклон шкалы к горизонтали: {result.ScaleAngleDegrees:+0.00;-0.00;0.00}°. " +
-                $"Размер пикселя для {selectedObjective}×: {result.MicrometersPerPixel.ToString("0.######", CultureInfo.CurrentCulture)} мкм/px.";
+                $"Размер пикселя для {selectedObjective}×: {result.MicrometersPerPixel.ToString("0.######", CultureInfo.CurrentCulture)} мкм/px" +
+                (_isStereo ? $" (фронтальная линза {selectedFrontLens:0.##}×; деление 1 мм)." : ".");
             if (magnifications.Length > 1)
-                CalibrationResultText.Text += " Значения для остальных объективов рассчитаны пропорционально кратности.";
+                CalibrationResultText.Text += _isStereo
+                    ? " Остальные увеличения зума пересчитаны обратно пропорционально зуму."
+                    : " Значения для остальных объективов рассчитаны пропорционально кратности.";
         }
         catch (Exception ex)
         {
@@ -167,7 +197,7 @@ public partial class CalibrationWindow : Window
         _resolutionColumns.Clear();
         CalibrationGrid.Columns.Add(new DataGridTextColumn
         {
-            Header = "Объектив",
+            Header = _isStereo ? "Увеличение зума" : "Объектив",
             Binding = new System.Windows.Data.Binding(nameof(CalibrationTableRow.Objective)),
             Width = new DataGridLength(1.2, DataGridLengthUnitType.Star),
             IsReadOnly = true,
@@ -195,34 +225,60 @@ public partial class CalibrationWindow : Window
         {
             var values = new Dictionary<string, string>();
             var objectiveRecords = _records
-                .Where(item => item.Key.CameraId == _cameraId && item.Key.ObjectiveMagnification == magnification)
+                .Where(item => item.Key.CameraId == _cameraId &&
+                    item.Key.MicroscopeMode == (_isStereo ? CalibrationMicroscopeMode.Stereo : CalibrationMicroscopeMode.Revolver) &&
+                    (_isStereo || item.Key.ObjectiveMagnification == magnification))
                 .ToArray();
             foreach (Resolution resolution in _supportedResolutions)
             {
                 var record = objectiveRecords
                     .Where(item => item.Key.Width == resolution.Width && item.Key.Height == resolution.Height)
-                    .OrderByDescending(item => item.CalibratedAt)
+                    .OrderBy(item => Math.Abs(item.Key.ObjectiveMagnification - magnification) +
+                        (_isStereo ? Math.Abs(item.Key.FrontLensMagnification - SelectedFrontLensMagnification) : 0))
+                    .ThenByDescending(item => item.CalibratedAt)
                     .FirstOrDefault();
                 bool isApproximation = false;
                 if (record is null)
                 {
                     record = objectiveRecords
-                        .OrderByDescending(item => item.CalibratedAt)
+                        .OrderBy(item => Math.Abs(item.Key.ObjectiveMagnification - magnification) +
+                            (_isStereo ? Math.Abs(item.Key.FrontLensMagnification - SelectedFrontLensMagnification) : 0))
+                        .ThenByDescending(item => item.CalibratedAt)
                         .FirstOrDefault();
                     isApproximation = record is not null;
                 }
 
+                double scaleFactorX = 1.0;
+                double scaleFactorY = 1.0;
+                if (record is not null)
+                {
+                    double opticalFactor = _isStereo
+                        ? ((double)record.Key.ObjectiveMagnification / magnification) *
+                          (record.Key.FrontLensMagnification / SelectedFrontLensMagnification)
+                        : 1.0;
+                    scaleFactorX = opticalFactor * record.Key.Width / (double)resolution.Width;
+                    scaleFactorY = opticalFactor * record.Key.Height / (double)resolution.Height;
+                    isApproximation |= record.Key.Width != resolution.Width || record.Key.Height != resolution.Height ||
+                        (_isStereo && (record.Key.ObjectiveMagnification != magnification ||
+                         Math.Abs(record.Key.FrontLensMagnification - SelectedFrontLensMagnification) >= 1e-9));
+                }
+                double scaleX = record is null ? 0 : record.MicrometersPerPixelX * scaleFactorX;
+                double scaleY = record is null ? 0 : record.MicrometersPerPixelY * scaleFactorY;
                 string value = record is null
                     ? "—"
-                    : (Math.Abs(record.MicrometersPerPixelX - record.MicrometersPerPixelY) <=
-                        Math.Max(record.MicrometersPerPixelX, record.MicrometersPerPixelY) * 1e-9
-                        ? record.MicrometersPerPixelX.ToString("0.######", CultureInfo.CurrentCulture)
-                        : $"X {record.MicrometersPerPixelX:0.######} / Y {record.MicrometersPerPixelY:0.######}");
+                    : (Math.Abs(scaleX - scaleY) <= Math.Max(scaleX, scaleY) * 1e-9
+                        ? scaleX.ToString("0.######", CultureInfo.CurrentCulture)
+                        : $"X {scaleX:0.######} / Y {scaleY:0.######}");
                 values[ResolutionLookupKey(resolution.Width, resolution.Height)] =
                     isApproximation ? $"≈ {value}" : value;
             }
             _rows.Add(new CalibrationTableRow(magnification, values));
         }
+    }
+
+    private void FrontLensComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsInitialized && _isStereo) RefreshTable();
     }
 
     private static string ResolutionLookupKey(int width, int height) => $"{width}x{height}";
@@ -294,11 +350,15 @@ public partial class CalibrationWindow : Window
     private void DeleteSelectedRow()
     {
         if (CalibrationGrid.SelectedItem is not CalibrationTableRow row) return;
-        if (MessageBox.Show(this, $"Удалить калибровки для объектива {row.Magnification}×?",
+        string itemName = _isStereo ? "увеличения зума" : "объектива";
+        if (MessageBox.Show(this, $"Удалить калибровки для {itemName} {row.Magnification}×?",
             "Удаление строки", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
-        _records.RemoveAll(record => record.Key.CameraId == _cameraId && record.Key.ObjectiveMagnification == row.Magnification);
-        CalibrationResultText.Text = $"Удалены калибровки объектива {row.Magnification}×.";
+        _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
+            record.Key.ObjectiveMagnification == row.Magnification &&
+            record.Key.MicroscopeMode == (_isStereo ? CalibrationMicroscopeMode.Stereo : CalibrationMicroscopeMode.Revolver) &&
+            (!_isStereo || Math.Abs(record.Key.FrontLensMagnification - SelectedFrontLensMagnification) < 1e-9));
+        CalibrationResultText.Text = $"Удалены калибровки {itemName} {row.Magnification}×.";
         RefreshTable();
     }
 
@@ -318,7 +378,9 @@ public partial class CalibrationWindow : Window
             "Удаление столбца", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
         _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
-            record.Key.Width == resolution.Width && record.Key.Height == resolution.Height);
+            record.Key.Width == resolution.Width && record.Key.Height == resolution.Height &&
+            record.Key.MicroscopeMode == (_isStereo ? CalibrationMicroscopeMode.Stereo : CalibrationMicroscopeMode.Revolver) &&
+            (!_isStereo || Math.Abs(record.Key.FrontLensMagnification - SelectedFrontLensMagnification) < 1e-9));
         CalibrationResultText.Text = $"Удалены калибровки для {resolution.Width} × {resolution.Height}.";
         RefreshTable();
     }

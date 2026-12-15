@@ -3,6 +3,8 @@ using MicroLab.Core;
 namespace MicroLab.Imaging;
 
 /// <summary>Новый результат EDF; он отделён от исходного временного стека.</summary>
+public sealed record EdfProcessingStageTiming(string Stage, double DurationMilliseconds);
+
 public sealed record EdfStackedImage(
     int Width,
     int Height,
@@ -11,7 +13,11 @@ public sealed record EdfStackedImage(
     byte[] Pixels,
     int FrameCount,
     int FramesUsed,
-    int ReferenceFrameIndex);
+    int ReferenceFrameIndex)
+{
+    public string MethodName { get; init; } = "MicroLab EDF";
+    public IReadOnlyList<EdfProcessingStageTiming> StageTimings { get; init; } = [];
+}
 
 /// <summary>
 /// Базовый EDF-фьюжн: применяет измеренные трансляционные сдвиги и выбирает для небольших

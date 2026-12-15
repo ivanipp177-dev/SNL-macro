@@ -22,8 +22,12 @@ public partial class EdfStackingWindow : Window
         bitmap.Freeze();
         StackedImage.Source = bitmap;
         SummaryText.Text =
-            $"Кадров в исходном стеке: {result.FrameCount}; использовано для фьюжна: {result.FramesUsed}; " +
-            $"опорный по резкости — № {result.ReferenceFrameIndex + 1}; " +
+            $"Метод: {result.MethodName}. Кадров в исходном стеке: {result.FrameCount}; " +
+            $"использовано для фьюжна: {result.FramesUsed}; " +
+            $"опорный кадр № {result.ReferenceFrameIndex + 1}; " +
             $"выход {result.Width}×{result.Height}. Результат — отдельная копия.";
+        DetailsText.Text = result.MethodName.StartsWith("Shine Stacker", StringComparison.OrdinalIgnoreCase)
+            ? "Кадры выровнены Shine Stacker; слияние выполнено пирамидальным методом с уменьшением ореолов. Исходный стек сохранён."
+            : "Пробный вариант: локальный выбор резкости с компенсацией сдвига. Исходный стек сохранён.";
     }
 }

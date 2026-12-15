@@ -1,0 +1,27 @@
+<Window x:Class="MicroLab.App.EdfProgressWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="EDF — обработка Shine Stacker" Width="520" Height="210"
+        MinWidth="460" MinHeight="190" ResizeMode="NoResize" WindowStyle="None"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Text="Выполняется EDF-стекинг Shine Stacker" FontSize="16" FontWeight="SemiBold"
+                   Foreground="#FF23466B"/>
+        <TextBlock x:Name="PhaseText" Grid.Row="1" Text="Запуск Python…" Margin="0,10,0,4"
+                   TextWrapping="Wrap"/>
+        <ProgressBar x:Name="ProgressBar" Grid.Row="2" Minimum="0" Maximum="100"
+                     Height="20" IsIndeterminate="True" VerticalAlignment="Center"/>
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <TextBlock x:Name="PercentText" Text="Подготовка…" Foreground="#FF65717D"
+                       VerticalAlignment="Center"/>
+            <Button Content="Отмена" Click="Cancel_Click" MinWidth="92" Padding="12,5"
+                    Margin="12,0,0,0" DockPanel.Dock="Right"/>
+        </DockPanel>
+    </Grid>
+</Window>

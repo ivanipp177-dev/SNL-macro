@@ -13,11 +13,13 @@ public sealed partial class FilesSettingsDraft : ObservableObject
         string sessionDirectory,
         string snapshotPrefix,
         string workingDirectory,
+        string shineStackerPythonExecutable,
         ImageFileFormat snapshotFormat)
     {
         _sessionDirectory = sessionDirectory;
         _snapshotPrefix = snapshotPrefix;
         _workingDirectory = workingDirectory;
+        _shineStackerPythonExecutable = shineStackerPythonExecutable;
         _snapshotFormat = snapshotFormat;
         Formats =
         [
@@ -33,5 +35,6 @@ public sealed partial class FilesSettingsDraft : ObservableObject
     [ObservableProperty] private string _sessionDirectory;
     [ObservableProperty] private string _snapshotPrefix;
     [ObservableProperty] private string _workingDirectory;
+    [ObservableProperty] private string _shineStackerPythonExecutable;
     [ObservableProperty] private ImageFileFormat _snapshotFormat;
 }

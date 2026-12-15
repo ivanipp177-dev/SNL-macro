@@ -166,7 +166,7 @@ public sealed partial class MainViewModel
             }
             SaveBitmap(ComposeOverlay(snapshot.Image, snapshot), path);
         }
-        else if (!samePath || snapshot.Metadata?.GraphicsFlattened == true)
+        else if (!samePath || snapshot.Metadata?.GraphicsFlattened == true || !File.Exists(path))
         {
             string? sourcePath = ResolveCleanImagePath(snapshot.Path, snapshot.Metadata) ?? snapshot.Path;
             if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) &&
@@ -276,7 +276,9 @@ public sealed partial class MainViewModel
             ObjectiveMagnification = objective,
             MicrometersPerPixelX = lookup.Scale?.MicrometersPerPixelX,
             MicrometersPerPixelY = lookup.Scale?.MicrometersPerPixelY,
-            CalibrationKey = lookup.Key,
+            CalibrationScaleIsAuthoritative = savedMetadata?.CalibrationScaleIsAuthoritative ?? false,
+            CalibrationKey = lookup.Key ?? (savedMetadata?.CalibrationScaleIsAuthoritative == true
+                ? savedMetadata.CalibrationKey : null),
             Camera = camera,
             Measurements = tab?.Measurements.ToList() ?? [],
             ScaleBar = scaleBar,
@@ -341,6 +343,7 @@ public sealed partial class MainViewModel
         _preferences.SessionDirectory,
         _preferences.SnapshotPrefix,
         _preferences.WorkingDirectory,
+        _preferences.ShineStackerPythonExecutable,
         _preferences.SnapshotFormat);
 
     public void ApplyFilesSettings(FilesSettingsDraft draft)
@@ -357,6 +360,9 @@ public sealed partial class MainViewModel
 
         _preferences.SessionDirectory = sessionDirectory;
         _preferences.WorkingDirectory = workingDirectory;
+        _preferences.ShineStackerPythonExecutable = string.IsNullOrWhiteSpace(draft.ShineStackerPythonExecutable)
+            ? "python"
+            : draft.ShineStackerPythonExecutable.Trim();
         _preferences.SnapshotPrefix = prefix;
         _preferences.SnapshotFormat = draft.SnapshotFormat;
         _session.Settings.SnapshotDirectory = sessionDirectory;

@@ -32,6 +32,7 @@ internal sealed class AppPreferences
     public string SessionDirectory { get; set; } = DefaultSessionDirectory;
     public string VideoDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "video");
     public string WorkingDirectory { get; set; } = DefaultWorkingDirectory;
+    public string ShineStackerPythonExecutable { get; set; } = "python";
     public string SnapshotPrefix { get; set; } = "snap";
     public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
     public int CurrentObjectiveMagnification { get; set; } = 4;
@@ -126,6 +127,8 @@ internal sealed class AppPreferences
                 preferences.SessionDirectory = DefaultSessionDirectory;
             if (string.IsNullOrWhiteSpace(preferences.WorkingDirectory))
                 preferences.WorkingDirectory = DefaultWorkingDirectory;
+            if (string.IsNullOrWhiteSpace(preferences.ShineStackerPythonExecutable))
+                preferences.ShineStackerPythonExecutable = "python";
             if (string.IsNullOrWhiteSpace(preferences.VideoDirectory))
                 preferences.VideoDirectory = Path.Combine(AppContext.BaseDirectory, "video");
             if (string.IsNullOrWhiteSpace(preferences.SnapshotPrefix) ||

@@ -1,8 +1,8 @@
 <Window x:Class="MicroLab.App.FilesSettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Настройки файлов" Width="620" Height="500"
-        MinWidth="560" MinHeight="440" ResizeMode="CanResize"
+        Title="Настройки файлов" Width="620" Height="590"
+        MinWidth="560" MinHeight="520" ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner">
     <Grid Margin="18">
         <Grid.RowDefinitions>
@@ -36,11 +36,26 @@
                 </DockPanel>
             </GroupBox>
 
-            <GroupBox Header="Формат графических файлов" Padding="12"
+            <GroupBox Header="Формат графических файлов" Padding="12" Margin="0,0,0,12"
                       ToolTip="Формат новых снимков и формат по умолчанию для команды «Сохранить как».">
                 <ComboBox ItemsSource="{Binding Formats}" SelectedValuePath="Format"
                           SelectedValue="{Binding SnapshotFormat}"
                           ToolTip="Формат новых снимков и формат по умолчанию для «Сохранить как»"/>
+            </GroupBox>
+
+            <GroupBox Header="EDF: Shine Stacker" Padding="12"
+                      ToolTip="Для варианта EDF с Shine Stacker нужен Python с установленным пакетом shinestacker.">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Обзор..." Click="BrowseShinePython_Click"
+                                Margin="8,0,0,0" Padding="10,4" ToolTip="Выбрать python.exe"/>
+                        <TextBox Text="{Binding ShineStackerPythonExecutable, UpdateSourceTrigger=PropertyChanged}"
+                                 VerticalContentAlignment="Center"
+                                 ToolTip="Путь к python.exe из окружения, где установлен пакет shinestacker; по умолчанию — python из PATH."/>
+                    </DockPanel>
+                    <TextBlock Text="Установите Python 3.12+ и пакет Shine Stacker в это окружение. Здесь можно указать полный путь к python.exe."
+                               TextWrapping="Wrap" Foreground="#FF65717D" Margin="0,6,0,0"/>
+                </StackPanel>
             </GroupBox>
         </StackPanel>
 

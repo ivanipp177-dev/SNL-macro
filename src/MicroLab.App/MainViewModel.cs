@@ -245,6 +245,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (savedScale is not null)
                 return new CalibrationLookup(savedScale, savedKey, CalibrationValidityStatus.Valid);
         }
+        if (imageMetadata?.CalibrationScaleIsAuthoritative == true)
+            return default;
 
         cameraId ??= _session.Camera?.Info.Id ?? SelectedCamera?.Id;
         if (string.IsNullOrWhiteSpace(cameraId)) return default;

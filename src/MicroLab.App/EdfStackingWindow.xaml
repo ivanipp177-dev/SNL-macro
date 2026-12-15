@@ -17,7 +17,7 @@
             </ScrollViewer>
         </Border>
         <DockPanel Grid.Row="2" Margin="0,10,0,0">
-            <TextBlock Text="Пробный вариант: кадры сдвинуты по оценке трансляции; для каждого блока выбрана максимальная локальная резкость. Исходный стек сохранён."
+            <TextBlock x:Name="DetailsText"
                        TextWrapping="Wrap" Foreground="#FF626B75" VerticalAlignment="Center"/>
             <Button Content="Закрыть" IsDefault="True" IsCancel="True" MinWidth="100"
                     Padding="12,6" Margin="12,0,0,0" DockPanel.Dock="Right"/>

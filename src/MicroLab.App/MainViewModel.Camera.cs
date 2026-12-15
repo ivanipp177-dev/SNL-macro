@@ -39,6 +39,8 @@ public sealed partial class MainViewModel
     private DateTimeOffset _edfLastCapturedAt = DateTimeOffset.MinValue;
     private int _edfZoomMagnification;
     private double _edfFrontLensMagnification = 1.0;
+    private CalibrationScale? _edfCaptureCalibrationScale;
+    private CalibrationKey? _edfCaptureCalibrationKey;
     private string _edfCaptureCameraId = string.Empty;
     private string _edfCaptureCameraName = string.Empty;
     private bool _edfCaptureActive;
@@ -347,6 +349,8 @@ public sealed partial class MainViewModel
             "Заменить EDF-буфер", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
 
+        CalibrationLookup captureCalibration = FindCalibrationLookup(
+            resolution.Width, resolution.Height, CurrentObjectiveMagnification, null, camera.Info.Id);
         lock (_edfCaptureGate)
         {
             _edfCapturedFrames.Clear();
@@ -359,14 +363,18 @@ public sealed partial class MainViewModel
             _edfCaptureResolution = resolution;
             _edfZoomMagnification = CurrentObjectiveMagnification;
             _edfFrontLensMagnification = CurrentFrontLensMagnification;
+            _edfCaptureCalibrationScale = captureCalibration.Scale;
+            _edfCaptureCalibrationKey = captureCalibration.Key;
             _edfCaptureActive = true;
         }
 
         camera.FrameArrived += OnEdfFrameArrived;
         IsEdfCapturing = true;
         EdfCapturedFrameCount = 0;
+        LastEdfStackPath = null;
         LastEdfPreprocessingReport = null;
         LastEdfStackedImage = null;
+        OnPropertyChanged(nameof(LastEdfStackPath));
         OnPropertyChanged(nameof(LastEdfPreprocessingReport));
         OnPropertyChanged(nameof(LastEdfStackedImage));
         OnPropertyChanged(nameof(EdfCapturedFrames));
@@ -383,24 +391,30 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void SelectEdfAlgorithm3() => SetEdfAlgorithm(3);
 
+    [RelayCommand]
+    private void SelectEdfAlgorithm4() => SetEdfAlgorithm(4);
+
     private void SetEdfAlgorithm(int algorithm)
     {
         SelectedEdfAlgorithm = algorithm;
         OnPropertyChanged(nameof(IsEdfAlgorithm1Selected));
         OnPropertyChanged(nameof(IsEdfAlgorithm2Selected));
         OnPropertyChanged(nameof(IsEdfAlgorithm3Selected));
+        OnPropertyChanged(nameof(IsEdfAlgorithm4Selected));
         OnPropertyChanged(nameof(EdfAlgorithmDescription));
     }
 
     public bool IsEdfAlgorithm1Selected => SelectedEdfAlgorithm == 1;
     public bool IsEdfAlgorithm2Selected => SelectedEdfAlgorithm == 2;
     public bool IsEdfAlgorithm3Selected => SelectedEdfAlgorithm == 3;
+    public bool IsEdfAlgorithm4Selected => SelectedEdfAlgorithm == 4;
 
     public string EdfAlgorithmDescription => SelectedEdfAlgorithm switch
     {
         1 => "Прямое совмещение каждого кадра с эталоном на уменьшенном изображении.",
         2 => "При слабом совпадении с эталоном использует накопленные сдвиги соседних кадров.",
-        _ => "Соседние кадры, монотонное сглаживание траектории и уточнение сдвига до пикселя.",
+        3 => "Соседние кадры, монотонное сглаживание траектории и уточнение сдвига до пикселя.",
+        _ => "Shine Stacker: rigid-выравнивание кадров и PyramidTilesStack с halo reduction. Требуется Python с пакетом shinestacker.",
     };
 
     private bool CanPreprocessEdf() => !IsEdfCapturing && !IsEdfSaving && !IsEdfPreprocessing && EdfCapturedFrameCount > 0;
@@ -415,28 +429,88 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(EdfPreprocessButtonText));
         RefreshEdfCaptureState();
         Status = $"Предварительная обработка EDF-стека: {frames.Count} кадров…";
-        var algorithm = (MicroLab.Imaging.EdfAlignmentAlgorithm)SelectedEdfAlgorithm;
+        var algorithm = (MicroLab.Imaging.EdfAlignmentAlgorithm)Math.Clamp(SelectedEdfAlgorithm, 1, 3);
+        var overallTimer = Stopwatch.StartNew();
         try
         {
-            (EdfReportData Report, EdfStackImage Image) output = await Task.Run(() =>
+            EdfReportData? report = null;
+            EdfStackImage image;
+            if (SelectedEdfAlgorithm == 4)
             {
-                EdfReportData report = MicroLab.Imaging.EdfStackPreprocessor.Analyze(frames, algorithm);
-                EdfStackImage image = MicroLab.Imaging.EdfFocusStacker.Stack(frames, report);
-                return (report, image);
-            });
-            LastEdfPreprocessingReport = output.Report;
-            LastEdfStackedImage = output.Image;
+                string worker = Path.Combine(AppContext.BaseDirectory, "Tools", "shinestacker_worker.py");
+                using var cancellation = new CancellationTokenSource();
+                var progressWindow = new EdfProgressWindow(cancellation.Cancel);
+                if (Application.Current.MainWindow is { } progressOwner)
+                    progressWindow.Owner = progressOwner;
+                progressWindow.Show();
+                var progress = new Progress<ShineStackerProgress>(progressWindow.UpdateProgress);
+                var runnerTimer = Stopwatch.StartNew();
+                try
+                {
+                    image = await ShineStackerRunner.StackAsync(
+                        LastEdfStackPath, frames, _edfCaptureCameraId, _edfCaptureCameraName,
+                        _preferences.ShineStackerPythonExecutable, worker, progress, cancellation.Token);
+                }
+                finally
+                {
+                    if (progressWindow.IsVisible) progressWindow.Close();
+                }
+                runnerTimer.Stop();
+                image = image with
+                {
+                    StageTimings = image.StageTimings.Append(new EdfProcessingStageTiming(
+                        "Полный вызов Shine Stacker (запуск, обмен файлами и результат)",
+                        runnerTimer.Elapsed.TotalMilliseconds)).ToArray(),
+                };
+                Status = $"{image.MethodName}: использовано {image.FramesUsed} из {image.FrameCount} кадров; " +
+                    $"результат {image.Width}×{image.Height}. Исходный стек не изменён.";
+            }
+            else
+            {
+                (report, image) = await Task.Run(() =>
+                {
+                    var analysisTimer = Stopwatch.StartNew();
+                    EdfReportData measured = MicroLab.Imaging.EdfStackPreprocessor.Analyze(frames, algorithm);
+                    analysisTimer.Stop();
+                    var fusionTimer = Stopwatch.StartNew();
+                    EdfStackImage stacked = MicroLab.Imaging.EdfFocusStacker.Stack(frames, measured);
+                    fusionTimer.Stop();
+                    stacked = stacked with
+                    {
+                        StageTimings =
+                        [
+                            new EdfProcessingStageTiming("Предварительный анализ и выравнивание", analysisTimer.Elapsed.TotalMilliseconds),
+                            new EdfProcessingStageTiming("EDF-фьюжн и формирование пикселей результата", fusionTimer.Elapsed.TotalMilliseconds),
+                        ],
+                    };
+                    return (measured, stacked);
+                });
+                Status = report.Summary +
+                    $" Пробный стек: использовано {image.FramesUsed} из {image.FrameCount} кадров с компенсацией трансляционного сдвига.";
+            }
+
+            overallTimer.Stop();
+            image = image with
+            {
+                StageTimings = image.StageTimings.Append(new EdfProcessingStageTiming(
+                    "Общее время обработки в MicroLab", overallTimer.Elapsed.TotalMilliseconds)).ToArray(),
+            };
+            LastEdfPreprocessingReport = report;
+            LastEdfStackedImage = image;
             OnPropertyChanged(nameof(LastEdfPreprocessingReport));
             OnPropertyChanged(nameof(LastEdfStackedImage));
-            Status = output.Report.Summary +
-                $" Пробный стек: использовано {output.Image.FramesUsed} из {output.Image.FrameCount} кадров с компенсацией трансляционного сдвига.";
 
-            var reportWindow = new EdfPreprocessingWindow(output.Report);
-            if (Application.Current.MainWindow is { } owner) reportWindow.Owner = owner;
-            reportWindow.ShowDialog();
-            var stackWindow = new EdfStackingWindow(output.Image);
-            if (Application.Current.MainWindow is { } stackOwner) stackWindow.Owner = stackOwner;
-            stackWindow.ShowDialog();
+            AddEdfResultTab(image, frames);
+            if (report is not null)
+            {
+                var reportWindow = new EdfPreprocessingWindow(report);
+                if (Application.Current.MainWindow is { } owner) reportWindow.Owner = owner;
+                reportWindow.ShowDialog();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Обработка EDF отменена оператором.";
         }
         catch (Exception ex)
         {
@@ -449,6 +523,58 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(EdfPreprocessButtonText));
             RefreshEdfCaptureState();
         }
+    }
+
+    private SnapshotTab AddEdfResultTab(EdfStackImage result, IReadOnlyList<EdfFrameData> sourceFrames)
+    {
+        EdfFrameData source = sourceFrames[0];
+        System.Windows.Media.PixelFormat displayFormat = result.Format switch
+        {
+            MicroLab.Core.PixelFormat.Gray8 => System.Windows.Media.PixelFormats.Gray8,
+            MicroLab.Core.PixelFormat.Bgr24 => System.Windows.Media.PixelFormats.Bgr24,
+            _ => System.Windows.Media.PixelFormats.Bgr32,
+        };
+        BitmapSource bitmap = BitmapSource.Create(result.Width, result.Height, 96, 96,
+            displayFormat, null, result.Pixels, result.Stride);
+        bitmap.Freeze();
+
+        CalibrationKey? outputCalibrationKey = _edfCaptureCalibrationKey is { } sourceKey
+            ? sourceKey with { Width = result.Width, Height = result.Height }
+            : null;
+        var metadata = new ImageDocumentMetadata
+        {
+            ImageWidth = result.Width,
+            ImageHeight = result.Height,
+            ObjectiveMagnification = _edfZoomMagnification > 0 ? _edfZoomMagnification : source.ZoomMagnification,
+            MicrometersPerPixelX = _edfCaptureCalibrationScale?.MicrometersPerPixelX,
+            MicrometersPerPixelY = _edfCaptureCalibrationScale?.MicrometersPerPixelY,
+            CalibrationScaleIsAuthoritative = true,
+            CalibrationKey = outputCalibrationKey,
+            Camera = new CameraSettingsSnapshot(null, _edfCaptureCameraId, _edfCaptureCameraName,
+                source.Width, source.Height, source.Format, source.Timestamp, null, null, null),
+        };
+
+        string fileName = $"EDF_Result_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png";
+        string directory = string.IsNullOrWhiteSpace(_preferences.SessionDirectory)
+            ? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)
+            : _preferences.SessionDirectory;
+        string path = Path.GetFullPath(Path.Combine(directory, fileName));
+        string scaleLabel = _edfCaptureCalibrationScale is { } scale
+            ? $"Калибровка сохранена от исходного изображения: {scale.MicrometersPerPixelX.ToString("G6", CultureInfo.CurrentCulture)} × " +
+              $"{scale.MicrometersPerPixelY.ToString("G6", CultureInfo.CurrentCulture)} мкм/пиксель; " +
+              "масштаб физического пикселя не пересчитан по размерам выходного снимка."
+            : "Калибровка исходного разрешения не задана; автоматический пересчёт по выходному размеру отключён.";
+        var tab = new SnapshotTab(path, bitmap, metadata)
+        {
+            ProcessingSummary = $"EDF: {result.MethodName}; кадров {result.FramesUsed}/{result.FrameCount}; " +
+                $"исходные кадры {source.Width}×{source.Height}, итог {result.Width}×{result.Height}. {scaleLabel} " +
+                "Замеры относятся к одному прогону; длительности вложенных стадий/действий пересекаются и не суммируются.",
+            ProcessingStageTimings = result.StageTimings,
+        };
+        WorkspaceTabs.Add(tab);
+        SelectedWorkspaceTab = tab;
+        OnPropertyChanged(nameof(SelectedImageInfo));
+        return tab;
     }
 
     private void StopEdfCapture(string? reason = null)

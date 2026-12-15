@@ -128,20 +128,39 @@
             </ScrollViewer>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:SnapshotTab}">
-            <wpf:ZoomImageView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                               Source="{Binding DisplayImage}" ZoomFactor="{Binding ZoomFactor, Mode=OneWayToSource}"
-                               ViewportRect="{Binding ViewportRect, Mode=OneWayToSource}"
-                               Measurements="{Binding Measurements}"
-                               ActiveMeasurementTool="{Binding DataContext.ActiveMeasurementTool, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                               SelectedMeasurementId="{Binding SelectedMeasurementId, Mode=TwoWay}"
-                               MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                               ScaleBarVisible="{Binding ScaleBarVisible, Mode=TwoWay}"
-                               ScaleBarSelected="{Binding ScaleBarSelected, Mode=TwoWay}"
-                               ScaleBarPosition="{Binding ScaleBarPosition, Mode=TwoWay}"
-                               SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                               MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                               ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                               Background="#17191C"/>
+            <DockPanel LastChildFill="True">
+                <Border DockPanel.Dock="Top" Background="#FFF3F7FB" BorderBrush="#FFD3DFEA" BorderThickness="0,0,0,1"
+                        Padding="10,6" Visibility="{Binding ProcessingSummary, Converter={x:Static local:NotNullToVisibility.Instance}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding ProcessingSummary}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                        <ItemsControl ItemsSource="{Binding ProcessingStageTimings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel LastChildFill="True" Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DurationMilliseconds, StringFormat={}{0:N1} ms}"
+                                                   Foreground="#FF23466B" Margin="14,0,0,0"/>
+                                        <TextBlock Text="{Binding Stage}" TextWrapping="Wrap"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <wpf:ZoomImageView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                   Source="{Binding DisplayImage}" ZoomFactor="{Binding ZoomFactor, Mode=OneWayToSource}"
+                                   ViewportRect="{Binding ViewportRect, Mode=OneWayToSource}"
+                                   Measurements="{Binding Measurements}"
+                                   ActiveMeasurementTool="{Binding DataContext.ActiveMeasurementTool, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   SelectedMeasurementId="{Binding SelectedMeasurementId, Mode=TwoWay}"
+                                   MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   ScaleBarVisible="{Binding ScaleBarVisible, Mode=TwoWay}"
+                                   ScaleBarSelected="{Binding ScaleBarSelected, Mode=TwoWay}"
+                                   ScaleBarPosition="{Binding ScaleBarPosition, Mode=TwoWay}"
+                                   SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   Background="#17191C"/>
+            </DockPanel>
         </DataTemplate>
         <DataTemplate x:Key="RecordIconTemplate">
             <Ellipse Width="13" Height="13" Fill="#FFE53935"/>
@@ -333,7 +352,7 @@
                                             MinWidth="96" Padding="7,5" Margin="0,0,6,0"/>
                                     <Button Command="{Binding PreprocessEdfCommand}"
                                             Content="{Binding EdfPreprocessButtonText}"
-                                            ToolTip="Предварительный анализ и пробный стекинг с компенсацией сдвига. Допуск соседнего кадра в зоне резкости — до 12%, без смешивания пикселей. Исходный стек не изменяется."
+                                            ToolTip="Запустить выбранный EDF-метод: алгоритмы 1–3 — встроенный пробный стек, Sh — Shine Stacker. Исходный стек не изменяется."
                                             MinWidth="124" Padding="7,5"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0"
@@ -371,6 +390,20 @@
                                                 <Setter Property="Background" Value="#FFE9EDF2"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsEdfAlgorithm3Selected}" Value="True">
+                                                        <Setter Property="Background" Value="#FF8CC8F2"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="Sh" Command="{Binding SelectEdfAlgorithm4Command}" Width="34" Height="24" Padding="0" Margin="1"
+                                            ToolTip="Shine Stacker: Python API, rigid-выравнивание и пирамидальный фьюжн с halo reduction.">
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Setter Property="Background" Value="#FFE9EDF2"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEdfAlgorithm4Selected}" Value="True">
                                                         <Setter Property="Background" Value="#FF8CC8F2"/>
                                                         <Setter Property="FontWeight" Value="Bold"/>
                                                     </DataTrigger>

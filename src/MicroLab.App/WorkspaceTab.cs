@@ -372,14 +372,16 @@ public sealed class MethodInstructionTab(string methodName, MethodChecklistItem 
     }
 }
 
-public sealed class SnapshotTab(string path, BitmapImage image, ImageDocumentMetadata? metadata = null) : WorkspaceTab(System.IO.Path.GetFileName(path), canClose: true)
+public sealed class SnapshotTab(string path, BitmapSource image, ImageDocumentMetadata? metadata = null) : WorkspaceTab(System.IO.Path.GetFileName(path), canClose: true)
 {
     private double _zoomFactor = 1;
     private BitmapSource _displayImage = image;
 
     public string Path { get; } = path;
-    public BitmapImage Image { get; } = image;
+    public BitmapSource Image { get; } = image;
     public ImageDocumentMetadata? Metadata { get; set; } = metadata;
+    public string? ProcessingSummary { get; set; }
+    public IReadOnlyList<EdfProcessingStageTiming> ProcessingStageTimings { get; set; } = [];
     public BitmapSource DisplayImage
     {
         get => _displayImage;

@@ -8,6 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\field-diaphragm-alignment.png" />
+    <Content Include="Tools\shinestacker_worker.py"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />

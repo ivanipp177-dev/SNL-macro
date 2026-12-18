@@ -70,12 +70,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             FrontLensMagnifications.Add(magnification);
         _currentObjectiveMagnification = _preferences.CurrentObjectiveMagnification;
         _currentFrontLensMagnification = _preferences.SelectedFrontLensMagnification;
+        _excludeCoincidentEdfFrames = _preferences.ExcludeCoincidentEdfFrames;
         RefreshPreviewMagnifications();
         _session.Settings.SnapshotDirectory = _preferences.SessionDirectory;
         _session.Settings.SnapshotPrefix = _preferences.SnapshotPrefix;
         _session.Settings.OutputDirectory = _preferences.VideoDirectory;
         _session.Settings.VideoResolution = _preferences.VideoResolution;
         _session.Settings.PhotoResolution = _preferences.PhotoResolution;
+        _session.SetOrientation(SavedCameraOrientation());
         _session.CameraFaulted += OnCameraFaulted;
         _session.CameraReconnected += OnCameraReconnected;
         _session.ReconnectingChanged += OnReconnectingChanged;
@@ -155,7 +157,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsStereoMicroscope => _preferences.MicroscopeType == MicroscopeDesignType.Stereo;
     public bool IsRecording => _session.IsRecording;
     public bool CanChangeCamera => !IsRecording && !IsEdfCapturing && !IsEdfSaving;
+    public bool CanChangeCameraOrientation => !IsRecording && !IsEdfCapturing && !IsEdfSaving;
     public bool CanChangeResolution => IsOpen && !IsRecording && !IsEdfCapturing && !IsEdfSaving;
+    public bool CanOpenEdfSettings => IsOpen;
     public string ExposureDisplayText => FormatExposure(ExposureMs);
     public string ToneLabel => $"Тон, °: {Tone:0}";
     public string SaturationLabel => $"Насыщенность, %: {Saturation:0}";
@@ -418,6 +422,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsOpen));
         OnPropertyChanged(nameof(IsRecording));
         OnPropertyChanged(nameof(CanChangeResolution));
+        OnPropertyChanged(nameof(CanOpenEdfSettings));
         OnPropertyChanged(nameof(CanChangeCamera));
         OpenCommand.NotifyCanExecuteChanged();
         CloseCommand.NotifyCanExecuteChanged();

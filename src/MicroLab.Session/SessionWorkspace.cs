@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -49,6 +50,131 @@ public sealed class SessionWorkspace
         return workspace;
     }
 
+    /// <summary>Создать сеанс в папке «префикс_дата_номер» внутри родительской папки пользователя.</summary>
+    public static SessionWorkspace CreateDaily(string parentFolder, string prefix, DateOnly date, string sample, string operatorName)
+    {
+        if (string.IsNullOrWhiteSpace(sample)) throw new ArgumentException("Укажите образец.", nameof(sample));
+        if (string.IsNullOrWhiteSpace(operatorName)) throw new ArgumentException("Укажите оператора.", nameof(operatorName));
+        if (string.IsNullOrWhiteSpace(parentFolder)) throw new ArgumentException("Укажите папку сеансов.", nameof(parentFolder));
+
+        string parent = Path.GetFullPath(parentFolder.Trim());
+        Directory.CreateDirectory(parent);
+        string stem = SessionFolderName.Stem(prefix, date);
+        string firstName = SessionFolderName.Next(parent, prefix, date);
+        int firstNumber = int.Parse(firstName[stem.Length..], CultureInfo.InvariantCulture);
+        for (int number = firstNumber; number < firstNumber + 1000; number++)
+        {
+            string folderName = stem + number.ToString(CultureInfo.InvariantCulture);
+            string folder = Path.Combine(parent, folderName);
+            if (Directory.Exists(folder)) continue;
+            Directory.CreateDirectory(folder);
+            var workspace = new SessionWorkspace(new SessionRecord(Guid.NewGuid(), sample.Trim(), operatorName.Trim(),
+                folder, DateTimeOffset.Now));
+            workspace.SaveRecord();
+            workspace.AppendEvent("session",
+                $"Сеанс создан. Папка: {folderName}; образец: {workspace.Record.Sample}; оператор: {workspace.Record.Operator}.");
+            return workspace;
+        }
+        throw new IOException($"Не удалось создать папку сеанса с префиксом «{stem}».");
+    }
+
+    /// <summary>Последняя непустая папка сеанса этого пользователя за дату.</summary>
+    public static string? FindLatestNonEmpty(string parentFolder, string prefix, DateOnly date, string operatorName)
+    {
+        foreach ((int _, string folder) in SessionFolderName.Matching(parentFolder, prefix, date))
+        {
+            if (!HasContent(folder)) continue;
+            SessionRecord? record = TryReadRecord(folder);
+            if (record is null) continue;
+            if (!string.Equals(record.Operator, operatorName, StringComparison.OrdinalIgnoreCase)) continue;
+            return folder;
+        }
+        return null;
+    }
+
+    public static SessionWorkspace Open(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) throw new ArgumentException("Укажите папку сеанса.", nameof(folder));
+        string fullFolder = Path.GetFullPath(folder.Trim());
+        SessionRecord record = TryReadRecord(fullFolder)
+            ?? throw new FileNotFoundException("В папке нет описания сеанса.", Path.Combine(fullFolder, "session.json"));
+        if (!string.Equals(Path.GetFullPath(record.Folder), fullFolder, StringComparison.OrdinalIgnoreCase))
+            record = record with { Folder = fullFolder };
+        var workspace = new SessionWorkspace(record);
+        workspace.LoadStoredEvents();
+        if (workspace.Record.EndedAt is not null)
+        {
+            workspace.Record = workspace.Record with { EndedAt = null };
+            workspace.SaveRecord();
+        }
+        workspace.AppendEvent("session", "Сеанс продолжен.");
+        return workspace;
+    }
+
+    public static bool HasContent(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return false;
+        return Directory.EnumerateFileSystemEntries(folder).Any();
+    }
+
+    /// <summary>Удаляет временные RAW-стеки EDF из других сеансов этого пользователя. Готовые снимки не трогает.</summary>
+    public static StackFrameCleanup DeleteOtherStackFrames(string parentFolder, string operatorName, string? keepFolder)
+    {
+        var removed = new List<string>();
+        var failed = new List<string>();
+        if (string.IsNullOrWhiteSpace(parentFolder) || !Directory.Exists(parentFolder))
+            return new StackFrameCleanup(removed, failed);
+        string? keep = string.IsNullOrWhiteSpace(keepFolder) ? null : Path.GetFullPath(keepFolder);
+        foreach (string directory in Directory.EnumerateDirectories(parentFolder))
+        {
+            string full = Path.GetFullPath(directory);
+            if (keep is not null && string.Equals(full, keep, StringComparison.OrdinalIgnoreCase))
+                continue;
+            SessionRecord? record = TryReadRecord(full);
+            if (record is null || !string.Equals(record.Operator, operatorName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            string stacks = Path.Combine(full, "EDF_Stacks");
+            if (!Directory.Exists(stacks)) continue;
+            try
+            {
+                Directory.Delete(stacks, recursive: true);
+                removed.Add(stacks);
+            }
+            catch (IOException)
+            {
+                failed.Add(stacks);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                failed.Add(stacks);
+            }
+        }
+        return new StackFrameCleanup(removed, failed);
+    }
+
+    private static SessionRecord? TryReadRecord(string folder)
+    {
+        string path = Path.Combine(folder, "session.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<SessionRecord>(File.ReadAllText(path));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private void LoadStoredEvents()
+    {
+        lock (_sync)
+        {
+            _events.Clear();
+            _events.AddRange(ReadEventsUnlocked());
+        }
+    }
+
     public SessionEvent AppendEvent(string category, string message, string? methodId = null, string? stepId = null)
     {
         if (string.IsNullOrWhiteSpace(category)) throw new ArgumentException("Укажите категорию события.", nameof(category));
@@ -66,25 +192,27 @@ public sealed class SessionWorkspace
 
     public IReadOnlyList<SessionEvent> ReadEvents()
     {
-        lock (_sync)
+        lock (_sync) return ReadEventsUnlocked();
+    }
+
+    private List<SessionEvent> ReadEventsUnlocked()
+    {
+        if (!File.Exists(_eventsPath)) return [];
+        var result = new List<SessionEvent>();
+        foreach (string line in File.ReadLines(_eventsPath))
         {
-            if (!File.Exists(_eventsPath)) return [];
-            var result = new List<SessionEvent>();
-            foreach (string line in File.ReadLines(_eventsPath))
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
             {
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                try
-                {
-                    var entry = JsonSerializer.Deserialize<SessionEvent>(line);
-                    if (entry is not null) result.Add(entry);
-                }
-                catch (JsonException)
-                {
-                    // Keep the readable portion of the journal if the final line was interrupted.
-                }
+                var entry = JsonSerializer.Deserialize<SessionEvent>(line);
+                if (entry is not null) result.Add(entry);
             }
-            return result;
+            catch (JsonException)
+            {
+                // Keep the readable portion of the journal if the final line was interrupted.
+            }
         }
+        return result;
     }
 
     public void End()

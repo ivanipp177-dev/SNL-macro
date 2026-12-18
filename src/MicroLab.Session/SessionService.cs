@@ -14,6 +14,20 @@ public sealed class SessionService : IDisposable
         return Current;
     }
 
+    public SessionWorkspace StartDaily(string parentFolder, string prefix, DateOnly date, string sample, string operatorName)
+    {
+        if (IsActive) throw new InvalidOperationException("Сначала завершите текущий сеанс.");
+        Current = SessionWorkspace.CreateDaily(parentFolder, prefix, date, sample, operatorName);
+        return Current;
+    }
+
+    public SessionWorkspace Resume(string folder)
+    {
+        if (IsActive) throw new InvalidOperationException("Сначала завершите текущий сеанс.");
+        Current = SessionWorkspace.Open(folder);
+        return Current;
+    }
+
     public void RecordEvent(string category, string message, string? methodId = null, string? stepId = null) =>
         (Current ?? throw new InvalidOperationException("Активный сеанс не создан."))
         .AppendEvent(category, message, methodId, stepId);

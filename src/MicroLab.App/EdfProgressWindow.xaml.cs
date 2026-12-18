@@ -1,5 +1,5 @@
 using System.Windows;
-using MicroLab.Imaging;
+using ShineStacker.Sharp;
 
 namespace MicroLab.App;
 
@@ -14,7 +14,7 @@ public partial class EdfProgressWindow : Window
         InitializeComponent();
     }
 
-    public void UpdateProgress(ShineStackerProgress progress)
+    public void UpdateProgress(ShineStacker.Sharp.ShineStackerProgress progress)
     {
         ArgumentNullException.ThrowIfNull(progress);
         if (!IsLoaded || !IsVisible) return;
@@ -31,8 +31,8 @@ public partial class EdfProgressWindow : Window
         if (_cancelRequested) return;
         _cancelRequested = true;
         _cancel();
-        PhaseText.Text = "Останавливаю обработку и очищаю временные файлы…";
-        PercentText.Text = "Ожидание остановки процесса";
+        PhaseText.Text = "Останавливаю обработку…";
+        PercentText.Text = "Ожидание остановки";
         ProgressBar.IsIndeterminate = true;
         if (sender is System.Windows.Controls.Button button)
         {

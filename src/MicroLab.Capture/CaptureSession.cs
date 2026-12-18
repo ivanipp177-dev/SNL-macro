@@ -33,6 +33,7 @@ public sealed class CaptureSession : IDisposable
     private readonly object _stateLock = new();
     private VideoRecorder? _recorder;
     private CameraInfo? _lastCameraInfo;
+    private FrameOrientation _orientation;
     private CancellationTokenSource? _reconnectCts;
     private Task? _reconnectTask;
     private int _reconnectAttempt;
@@ -48,6 +49,8 @@ public sealed class CaptureSession : IDisposable
 
     public CaptureSettings Settings { get; }
     public ICamera? Camera { get; private set; }
+    /// <summary>Поворот и отражения, применяемые к кадрам открытой камеры и к следующей открытой.</summary>
+    public FrameOrientation Orientation => _orientation;
     /// <summary>Разрешения, доступные пользователю (после фильтра), по возрастанию.</summary>
     public IReadOnlyList<Resolution> Resolutions { get; private set; } = [];
     /// <summary>false — камера не поддерживает минимальное разрешение, показаны все.</summary>
@@ -91,6 +94,8 @@ public sealed class CaptureSession : IDisposable
         MinResolutionSupported = found;
         if (Resolutions.Count == 0) throw new InvalidOperationException("Камера не сообщила ни одного разрешения.");
         var cam = provider.Open(info);
+        if (cam is ICameraOrientation oriented)
+            oriented.Orientation = _orientation;
         cam.Faulted += OnFaulted;
         try
         {
@@ -112,6 +117,14 @@ public sealed class CaptureSession : IDisposable
         Camera = cam;
         _lastCameraInfo = info;
         return cam;
+    }
+
+    /// <summary>Задать компенсацию ориентации. Следующий кадр уже приходит повёрнутым или отражённым.</summary>
+    public void SetOrientation(FrameOrientation orientation)
+    {
+        _orientation = orientation;
+        if (Camera is ICameraOrientation camera)
+            camera.Orientation = orientation;
     }
 
     public void ChangeResolution(Resolution r)

@@ -27,7 +27,7 @@ public partial class EdfStackingWindow : Window
             $"опорный кадр № {result.ReferenceFrameIndex + 1}; " +
             $"выход {result.Width}×{result.Height}. Результат — отдельная копия.";
         DetailsText.Text = result.MethodName.StartsWith("Shine Stacker", StringComparison.OrdinalIgnoreCase)
-            ? "Кадры выровнены Shine Stacker; слияние выполнено пирамидальным методом с уменьшением ореолов. Исходный стек сохранён."
+            ? "Кадры выровнены ShineStacker.Sharp; слияние выполнено пирамидальным методом с уменьшением ореолов. Исходный стек сохранён."
             : "Пробный вариант: локальный выбор резкости с компенсацией сдвига. Исходный стек сохранён.";
     }
 }

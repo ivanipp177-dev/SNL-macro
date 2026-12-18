@@ -382,6 +382,17 @@ public sealed class SnapshotTab(string path, BitmapSource image, ImageDocumentMe
     public ImageDocumentMetadata? Metadata { get; set; } = metadata;
     public string? ProcessingSummary { get; set; }
     public IReadOnlyList<EdfProcessingStageTiming> ProcessingStageTimings { get; set; } = [];
+    private bool _showProcessingDetails;
+    public bool ShowProcessingDetails
+    {
+        get => _showProcessingDetails;
+        set
+        {
+            if (_showProcessingDetails == value) return;
+            _showProcessingDetails = value;
+            OnPropertyChanged();
+        }
+    }
     public BitmapSource DisplayImage
     {
         get => _displayImage;

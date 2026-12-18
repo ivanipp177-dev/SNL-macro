@@ -26,6 +26,7 @@ public partial class MainWindow : Window
         _accessControl = accessControl;
         _methodCatalog = methodCatalog;
         DataContext = _vm = vm;
+        Loaded += (_, _) => BeginSessionOnLogin();
         PreviewMouseDown += OnWindowPreviewMouseDown;
         PreviewKeyDown += OnWindowPreviewKeyDown;
         Closing += (_, _) => _vm.Dispose();
@@ -60,11 +61,26 @@ public partial class MainWindow : Window
         return false;
     }
 
+    private void BeginSessionOnLogin()
+    {
+        string? existing = _vm.FindContinuableSessionFolder();
+        if (!string.IsNullOrWhiteSpace(existing))
+        {
+            var dialog = new SessionContinueWindow(existing) { Owner = this };
+            if (dialog.ShowDialog() == false)
+            {
+                RunFileAction(() => _vm.EnsureAutomaticSession());
+                return;
+            }
+            RunFileAction(() => _vm.ContinueSession(existing));
+            if (_vm.IsSessionActive) return;
+        }
+        RunFileAction(() => _vm.EnsureAutomaticSession());
+    }
+
     private void NewSession_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SessionSetupWindow { Owner = this };
-        if (dialog.ShowDialog() != true) return;
-        RunFileAction(() => _vm.StartSession(dialog.ParentFolder, dialog.Sample, dialog.OperatorName));
+        RunFileAction(() => _vm.EnsureAutomaticSession());
     }
 
     private void EndSession_Click(object sender, RoutedEventArgs e)
@@ -137,6 +153,11 @@ public partial class MainWindow : Window
         var dialog = new CameraSettingsWindow(_vm, _vm.CreateCameraSettingsDraft()) { Owner = this };
         if (dialog.ShowDialog() == true)
             RunFileAction(() => _vm.ApplyCameraSettings(dialog.Settings));
+        else
+        {
+            _vm.RestoreCameraOrientation();
+            _vm.RestoreCameraExposure();
+        }
     }
 
     private void OpticalSystemSettings_Click(object sender, RoutedEventArgs e)
@@ -153,6 +174,14 @@ public partial class MainWindow : Window
             RunFileAction(() => _vm.ApplyFilesSettings(dialog.Settings));
     }
 
+    private void EdfSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.CanOpenEdfSettings) return;
+        var dialog = new EdfSettingsWindow(_vm.CreateEdfSettingsDraft()) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            RunFileAction(() => _vm.ApplyEdfSettings(dialog.Settings));
+    }
+
     private void MeasurementSettings_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new MeasurementSettingsWindow(_vm.CreateMeasurementSettingsDraft()) { Owner = this };
@@ -164,7 +193,7 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog
         {
-            InitialDirectory = ExistingDirectory(_vm.WorkingDirectory),
+            InitialDirectory = ExistingDirectory(_vm.DefaultSaveDirectory),
             Title = "Открыть изображение",
             Filter = "Изображения|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|Все файлы|*.*",
             CheckFileExists = true,
@@ -191,7 +220,7 @@ public partial class MainWindow : Window
             : "measurements";
         var dialog = new SaveFileDialog
         {
-            InitialDirectory = ExistingDirectory(_vm.WorkingDirectory),
+            InitialDirectory = ExistingDirectory(_vm.DefaultSaveDirectory),
             Title = "Сохранить результаты измерений",
             Filter = "CSV (*.csv)|*.csv",
             DefaultExt = ".csv",
@@ -208,7 +237,7 @@ public partial class MainWindow : Window
         string fileName = _vm.SelectedWorkspaceTab is SnapshotTab snapshot
             ? Path.GetFileNameWithoutExtension(snapshot.Path)
             : $"{_vm.SnapshotPrefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}";
-        var dlg = new SaveImageWindow(_vm.WorkingDirectory, fileName, _vm.SnapshotFormatFilterIndex)
+        var dlg = new SaveImageWindow(_vm.DefaultSaveDirectory, fileName, _vm.SnapshotFormatFilterIndex)
         {
             Owner = this,
         };

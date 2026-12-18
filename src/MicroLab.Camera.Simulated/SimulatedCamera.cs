@@ -33,7 +33,7 @@ public sealed class SimulatedCameraProvider(SimulatedCameraOptions? options = nu
 /// Эмулятор: генерирует движущийся тестовый узор Bgr32 с заданной частотой.
 /// Яркость зависит от выдержки и усиления — удобно проверять элементы управления.
 /// </summary>
-public sealed class SimulatedCamera : ICamera, ICameraImageControls
+public sealed class SimulatedCamera : ICamera, ICameraImageControls, ICameraOrientation
 {
     private readonly double _fps;
     private readonly FpsMeter _meter = new();
@@ -41,6 +41,7 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
     private volatile bool _run;
     private Frame? _latest;
     private long _total;
+    private int _orientationBits;
     private byte[] _pattern = [];
 
     public SimulatedCamera(CameraInfo info, double fps)
@@ -65,6 +66,11 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
     public double MeasuredFps => _meter.Fps;
     public long TotalFrames => Interlocked.Read(ref _total);
     public ICameraImageControls? Controls => this;
+    public FrameOrientation Orientation
+    {
+        get => FrameOrientation.FromBits(Volatile.Read(ref _orientationBits));
+        set => Volatile.Write(ref _orientationBits, value.ToBits());
+    }
 
     public event EventHandler? FrameArrived;
     public event EventHandler<CameraFault>? Faulted;
@@ -137,6 +143,7 @@ public sealed class SimulatedCamera : ICamera, ICameraImageControls
                     for (int y = 0; y < h; y++)
                         Buffer.BlockCopy(_pattern, y * srcStride + shift * 4, data, y * dstStride, dstStride);
                     ApplyBrightness(data, checked(dstStride * h));
+                    FrameOrientationTransform.Apply(Orientation, data, w, h, dstStride, PixelFormat.Bgr32);
                     if (!_run) continue;
                     var frame = new Frame(w, h, PixelFormat.Bgr32, data, dstStride, seq, DateTimeOffset.Now, buffer);
                     buffer = null;

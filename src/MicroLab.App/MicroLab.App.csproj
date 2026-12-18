@@ -8,20 +8,19 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\field-diaphragm-alignment.png" />
-    <Content Include="Tools\shinestacker_worker.py"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\MicroLab.Core\MicroLab.Core.csproj" />
     <ProjectReference Include="..\MicroLab.Wpf\MicroLab.Wpf.csproj" />
     <ProjectReference Include="..\MicroLab.Measurement\MicroLab.Measurement.csproj" />
     <ProjectReference Include="..\MicroLab.Imaging\MicroLab.Imaging.csproj" />
+    <ProjectReference Include="..\ShineStacker.Sharp\ShineStacker.Sharp.csproj" />
     <ProjectReference Include="..\MicroLab.Calibration\MicroLab.Calibration.csproj" />
     <ProjectReference Include="..\MicroLab.Session\MicroLab.Session.csproj" />
     <ProjectReference Include="..\MicroLab.Methods.Abstractions\MicroLab.Methods.Abstractions.csproj" />

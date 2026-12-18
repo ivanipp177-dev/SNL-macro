@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MicroLab.Hardware.Abstractions;
@@ -44,16 +45,88 @@ public sealed partial class MainViewModel
 
     public void StartSession(string parentFolder, string sample, string operatorName)
     {
-        var workspace = _sessionService.Start(parentFolder, sample, operatorName);
+        AttachStartedSession(_sessionService.Start(parentFolder, sample, operatorName), resumed: false);
+    }
+
+    public string? FindContinuableSessionFolder()
+    {
+        try
+        {
+            return SessionWorkspace.FindLatestNonEmpty(
+                _preferences.SessionDirectory,
+                _preferences.SessionPrefix,
+                DateOnly.FromDateTime(DateTime.Now),
+                _identity.UserName);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Could not look for today's session folder");
+            return null;
+        }
+    }
+
+    public void ContinueSession(string folder)
+    {
+        if (IsSessionActive) return;
+        try
+        {
+            AttachStartedSession(_sessionService.Resume(folder), resumed: true);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Could not continue session {Folder}", folder);
+            Warning = "Не удалось продолжить сеанс: " + ex.Message;
+        }
+    }
+
+    public void EnsureAutomaticSession(string? sample = null)
+    {
+        if (IsSessionActive) return;
+        try
+        {
+            string sampleName = string.IsNullOrWhiteSpace(sample) ? "Сеанс" : sample.Trim();
+            var workspace = _sessionService.StartDaily(
+                _preferences.SessionDirectory,
+                _preferences.SessionPrefix,
+                DateOnly.FromDateTime(DateTime.Now),
+                sampleName,
+                _identity.UserName);
+            AttachStartedSession(workspace, resumed: false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Could not create automatic session");
+            Warning = "Не удалось создать сеанс: " + ex.Message;
+        }
+    }
+
+    private void AttachStartedSession(SessionWorkspace workspace, bool resumed = false)
+    {
         workspace.EventAdded += OnSessionEventAdded;
         SessionEvents.Clear();
         foreach (var entry in workspace.ReadEvents()) SessionEvents.Add(entry);
+        ApplySessionOutputFolder(workspace.Record.Folder);
         OnPropertyChanged(nameof(IsSessionActive));
         OnPropertyChanged(nameof(HasSessionHistory));
         OnPropertyChanged(nameof(SessionDisplayText));
+        OnPropertyChanged(nameof(DefaultSaveDirectory));
         StartMethodCommand.NotifyCanExecuteChanged();
-        Status = $"Создан сеанс: {workspace.Record.Sample}";
-        Warning = null;
+        string cleanupNote = resumed ? "" : DeletePreviousEdfStacks(workspace.Record.Folder);
+        Status = (resumed ? "Продолжен сеанс: " : "Создан сеанс: ") + Path.GetFileName(workspace.Record.Folder) + cleanupNote;
+        if (Warning is not null && (Warning.StartsWith("Не удалось создать сеанс", StringComparison.Ordinal) ||
+            Warning.StartsWith("Не удалось продолжить сеанс", StringComparison.Ordinal)))
+            Warning = null;
+        RevealFolder(workspace.Record.Folder);
+    }
+
+    private void ApplySessionOutputFolder(string folder)
+    {
+        _session.Settings.SnapshotDirectory = folder;
+        if (!_preferences.VideoDirectoryIsCustom)
+        {
+            _session.Settings.OutputDirectory = folder;
+            OutputDirectory = folder;
+        }
     }
 
     public void EndSession()
@@ -65,6 +138,13 @@ public sealed partial class MainViewModel
         CloseMethodInstructionTabs();
         _sessionService.End();
         workspace.EventAdded -= OnSessionEventAdded;
+        _session.Settings.SnapshotDirectory = _preferences.SessionDirectory;
+        if (!_preferences.VideoDirectoryIsCustom)
+        {
+            _session.Settings.OutputDirectory = _preferences.VideoDirectory;
+            OutputDirectory = _preferences.VideoDirectory;
+        }
+        OnPropertyChanged(nameof(DefaultSaveDirectory));
         _methodRun = null;
         ClearMethodChecklist();
         OnPropertyChanged(nameof(IsSessionActive));
@@ -137,8 +217,11 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanStartMethod))]
     private void StartMethod(IMicroscopeMethod? method)
     {
-        if (method is null || !IsSessionActive || !IsMethodCompatibleWithCurrentOptics(method) ||
+        if (method is null || !IsMethodCompatibleWithCurrentOptics(method) ||
             (!IsAdmin && !_identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase))) return;
+        if (!IsSessionActive)
+            EnsureAutomaticSession(method.Name);
+        if (!IsSessionActive) return;
         if (_methodRun is { IsCompleted: false })
             RecordSessionEvent("method", $"Методика «{_methodRun.Method.Name}» остановлена.", _methodRun.Method.Id);
 
@@ -165,7 +248,7 @@ public sealed partial class MainViewModel
     private bool IsMethodCompatibleWithCurrentOptics(IMicroscopeMethod method) =>
         !(IsStereoMicroscope && string.Equals(method.Id, "demo.kohler-brightfield", StringComparison.OrdinalIgnoreCase));
 
-    private bool CanStartMethod(IMicroscopeMethod? method) => method is not null && IsSessionActive &&
+    private bool CanStartMethod(IMicroscopeMethod? method) => method is not null &&
         IsMethodCompatibleWithCurrentOptics(method) &&
         (IsAdmin || _identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase));
 

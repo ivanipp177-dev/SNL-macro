@@ -1,32 +1,51 @@
 <Window x:Class="MicroLab.App.FilesSettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Настройки файлов" Width="620" Height="590"
-        MinWidth="560" MinHeight="520" ResizeMode="CanResize"
+        Title="Настройки файлов" Width="640" SizeToContent="Height"
+        MinWidth="560" ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner">
     <Grid Margin="18">
         <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
-            <GroupBox Header="Папка для снимков" Padding="12" Margin="0,0,0,12"
-                      ToolTip="Папка, куда по умолчанию сохраняются снимки с камеры.">
+            <TextBlock Text="{Binding UserName, StringFormat=Пользователь: {0}}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <TextBlock TextWrapping="Wrap" Foreground="#FF444444" Margin="0,0,0,12"
+                       Text="Папки и префикс сохраняются только для этого пользователя. Сеанс — папка текущей даты: после входа она открывается сразу, и файлы без отдельного пути записываются в неё. Если за сегодня уже есть непустая папка, программа спросит, продолжить её или открыть новую."/>
+
+            <GroupBox Header="Сеансы" Padding="12" Margin="0,0,0,12">
                 <StackPanel>
+                    <TextBlock Text="Родительская папка" Margin="0,0,0,4"/>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Обзор..." Click="BrowseSessionFolder_Click"
-                                Margin="8,0,0,0" Padding="10,4" ToolTip="Выбрать папку для снимков"/>
+                                Margin="8,0,0,0" Padding="10,4" ToolTip="Выбрать папку, внутри которой создаются сеансы"/>
                         <TextBox Text="{Binding SessionDirectory, UpdateSourceTrigger=PropertyChanged}"
-                                 VerticalContentAlignment="Center" ToolTip="Папка сохранения снимков"/>
+                                 VerticalContentAlignment="Center" ToolTip="Родительская папка сеансов этого пользователя"/>
                     </DockPanel>
-                    <TextBlock Text="Префикс имени файла" Margin="0,10,0,4"/>
-                    <TextBox Text="{Binding SnapshotPrefix, UpdateSourceTrigger=PropertyChanged}" MaxLength="48"
-                             ToolTip="Например, snap даст имя вида snap_20261209_143015_123.png"/>
+                    <TextBlock Text="Префикс сеанса" Margin="0,10,0,4"/>
+                    <TextBox Text="{Binding SessionPrefix, UpdateSourceTrigger=PropertyChanged}" MaxLength="48"
+                             ToolTip="Например, S даст папку S_20261216_1"/>
+                    <TextBlock Text="Следующая папка сеанса" Margin="0,10,0,4"/>
+                    <TextBlock Text="{Binding SessionFolderExample}" TextWrapping="Wrap" Foreground="#FF23466B"/>
                 </StackPanel>
             </GroupBox>
 
-            <GroupBox Header="Рабочая папка" Padding="12" Margin="0,0,0,12"
+            <GroupBox Header="Снимки" Padding="12" Margin="0,0,0,12"
+                      ToolTip="Пока сеанс открыт, снимки, видео и стеки EDF сохраняются в его папку, если не выбран другой путь.">
+                <StackPanel>
+                    <TextBlock Text="Префикс имени файла" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding SnapshotPrefix, UpdateSourceTrigger=PropertyChanged}" MaxLength="48"
+                             ToolTip="Например, snap даст имя вида snap_20261216_143015_123.png"/>
+                    <TextBlock Text="Формат" Margin="0,10,0,4"/>
+                    <ComboBox ItemsSource="{Binding Formats}" SelectedValuePath="Format"
+                              SelectedValue="{Binding SnapshotFormat}"
+                              ToolTip="Формат новых снимков и формат по умолчанию для «Сохранить как»"/>
+                </StackPanel>
+            </GroupBox>
+
+            <GroupBox Header="Рабочая папка" Padding="12"
                       ToolTip="Стартовая папка диалогов «Открыть» и «Сохранить как».">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="Обзор..." Click="BrowseWorkingFolder_Click"
@@ -34,28 +53,6 @@
                     <TextBox Text="{Binding WorkingDirectory, UpdateSourceTrigger=PropertyChanged}"
                              VerticalContentAlignment="Center" ToolTip="Папка для открытия и сохранения файлов"/>
                 </DockPanel>
-            </GroupBox>
-
-            <GroupBox Header="Формат графических файлов" Padding="12" Margin="0,0,0,12"
-                      ToolTip="Формат новых снимков и формат по умолчанию для команды «Сохранить как».">
-                <ComboBox ItemsSource="{Binding Formats}" SelectedValuePath="Format"
-                          SelectedValue="{Binding SnapshotFormat}"
-                          ToolTip="Формат новых снимков и формат по умолчанию для «Сохранить как»"/>
-            </GroupBox>
-
-            <GroupBox Header="EDF: Shine Stacker" Padding="12"
-                      ToolTip="Для варианта EDF с Shine Stacker нужен Python с установленным пакетом shinestacker.">
-                <StackPanel>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Обзор..." Click="BrowseShinePython_Click"
-                                Margin="8,0,0,0" Padding="10,4" ToolTip="Выбрать python.exe"/>
-                        <TextBox Text="{Binding ShineStackerPythonExecutable, UpdateSourceTrigger=PropertyChanged}"
-                                 VerticalContentAlignment="Center"
-                                 ToolTip="Путь к python.exe из окружения, где установлен пакет shinestacker; по умолчанию — python из PATH."/>
-                    </DockPanel>
-                    <TextBlock Text="Установите Python 3.12+ и пакет Shine Stacker в это окружение. Здесь можно указать полный путь к python.exe."
-                               TextWrapping="Wrap" Foreground="#FF65717D" Margin="0,6,0,0"/>
-                </StackPanel>
             </GroupBox>
         </StackPanel>
 

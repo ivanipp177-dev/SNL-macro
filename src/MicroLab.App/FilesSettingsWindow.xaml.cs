@@ -19,7 +19,7 @@ public partial class FilesSettingsWindow : Window
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "Папка для снимков",
+            Title = "Родительская папка сеансов",
             InitialDirectory = ExistingDirectory(Settings.SessionDirectory),
         };
         if (dialog.ShowDialog(this) == true) Settings.SessionDirectory = dialog.FolderName;
@@ -33,23 +33,6 @@ public partial class FilesSettingsWindow : Window
             InitialDirectory = ExistingDirectory(Settings.WorkingDirectory),
         };
         if (dialog.ShowDialog(this) == true) Settings.WorkingDirectory = dialog.FolderName;
-    }
-
-    private void BrowseShinePython_Click(object sender, RoutedEventArgs e)
-    {
-        string current = Settings.ShineStackerPythonExecutable;
-        var dialog = new OpenFileDialog
-        {
-            Title = "Python с установленным Shine Stacker",
-            Filter = "Python interpreter (python.exe)|python.exe;python3.exe|Executable files (*.exe)|*.exe|All files (*.*)|*.*",
-            CheckFileExists = true,
-            Multiselect = false,
-            InitialDirectory = File.Exists(current)
-                ? Path.GetDirectoryName(Path.GetFullPath(current))!
-                : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        };
-        if (dialog.ShowDialog(this) == true)
-            Settings.ShineStackerPythonExecutable = dialog.FileName;
     }
 
     private void Save_Click(object sender, RoutedEventArgs e) => DialogResult = true;

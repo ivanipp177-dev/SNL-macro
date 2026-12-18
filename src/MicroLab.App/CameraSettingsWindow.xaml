@@ -1,16 +1,56 @@
 <Window x:Class="MicroLab.App.CameraSettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Настройки камеры" Width="620" Height="290"
-        MinWidth="560" MinHeight="270" ResizeMode="CanResize"
+        Title="Настройки камеры" Width="640" SizeToContent="Height"
+        MinWidth="560" ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <Style x:Key="OrientationButton" TargetType="ToggleButton">
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Background" Value="#FFF7F7F7"/>
+            <Setter Property="BorderBrush" Value="#FFB0B0B0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Border" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Border" Property="Background" Value="#FF1F6F4A"/>
+                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Border" Property="BorderBrush" Value="#FF1F6F4A"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Border" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
@@ -50,9 +90,49 @@
         </Grid>
 
         <CheckBox Grid.Row="3" Content="Автоэкспозиция при запуске камеры"
-                  IsChecked="{Binding AutoExposureOnStartup}" VerticalAlignment="Center"/>
+                  IsChecked="{Binding AutoExposureOnStartup}" VerticalAlignment="Center" Margin="0,0,0,8"/>
 
-        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+        <StackPanel Grid.Row="4" Margin="0,0,0,14">
+            <TextBlock TextWrapping="Wrap" Foreground="#FF444444" Margin="0,0,0,8"
+                       Text="Экспозиция и усиление сохраняются для этого пользователя. При входе они ставятся, когда открывается камера, если автоэкспозиция выключена. Ползунки на левой панели меняют только текущую работу и эти значения не перезаписывают."/>
+            <TextBlock Margin="0,0,0,0">
+                <Run Text="Экспозиция, мс: "/><Run Text="{Binding ExposureDisplayText, Mode=OneWay}"/>
+            </TextBlock>
+            <Slider Minimum="0" Maximum="100" Value="{Binding ExposureSliderValue}"
+                    IsEnabled="{Binding ManualSlidersEnabled}"
+                    ToolTip="Та же шкала, что на левой панели. Недоступно, пока включена автоэкспозиция при запуске."/>
+            <StackPanel Margin="0,6,0,0" Visibility="{Binding GainSupported, Converter={StaticResource BoolToVis}}">
+                <TextBlock>
+                    <Run Text="Усиление, %: "/><Run Text="{Binding GainDisplayText, Mode=OneWay}"/>
+                </TextBlock>
+                <Slider Minimum="{Binding GainMin}" Maximum="{Binding GainMax}" Value="{Binding Gain}"
+                        IsEnabled="{Binding CanSetGain}"
+                        ToolTip="Та же шкала, что на левой панели. Недоступно, пока включена автоэкспозиция при запуске."/>
+            </StackPanel>
+        </StackPanel>
+
+        <StackPanel Grid.Row="5" Margin="0,0,0,4">
+            <TextBlock Text="Ориентация изображения" FontWeight="SemiBold" Margin="0,0,0,6"/>
+            <TextBlock TextWrapping="Wrap" Foreground="#FF444444" Margin="0,0,0,10"
+                       Text="Двигайте препарат и сравните экран с окулярами. Если влево на экране — это вправо в окулярах, отразите по горизонтали. Если вверх и вниз перепутаны, отразите по вертикали. Если оба направления обратные, поверните на 180°. Кнопки можно сочетать; все три вместе возвращают исходный кадр. Изменение видно на следующем кадре, окно можно сдвинуть. «Сохранить» запоминает выбор, «Отменить» возвращает прежнее. Так же ориентируются снимки, видео и EDF. Во время записи и захвата EDF кнопки недоступны."/>
+            <ToggleButton x:Name="Rotate180Button" Content="Поворот изображения на 180" Style="{StaticResource OrientationButton}"
+                          IsChecked="{Binding Rotate180, Mode=OneWay}" IsEnabled="{Binding CanChangeOrientation}"
+                          Click="Orientation_Click"
+                          ToolTip="Переворот вверх ногами. Включите, если при движении препарата оба направления на экране обратны окулярам."
+                          ToolTipService.ShowOnDisabled="True"/>
+            <ToggleButton x:Name="FlipHorizontalButton" Content="Отразить по горизонтали" Style="{StaticResource OrientationButton}"
+                          IsChecked="{Binding FlipHorizontal, Mode=OneWay}" IsEnabled="{Binding CanChangeOrientation}"
+                          Click="Orientation_Click"
+                          ToolTip="Лево и право меняются местами."
+                          ToolTipService.ShowOnDisabled="True"/>
+            <ToggleButton x:Name="FlipVerticalButton" Content="Отразить по вертикали" Style="{StaticResource OrientationButton}"
+                          IsChecked="{Binding FlipVertical, Mode=OneWay}" IsEnabled="{Binding CanChangeOrientation}"
+                          Click="Orientation_Click"
+                          ToolTip="Верх и низ меняются местами."
+                          ToolTipService.ShowOnDisabled="True"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button Content="Сохранить" IsDefault="True" Click="Save_Click" MinWidth="100"
                     Margin="0,0,8,0" Padding="12,6"/>
             <Button Content="Отменить" IsCancel="True" MinWidth="90" Padding="12,6"/>

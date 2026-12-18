@@ -1,4 +1,6 @@
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MicroLab.Session;
 
 namespace MicroLab.App;
 
@@ -10,16 +12,18 @@ public sealed record ImageFormatOption(ImageFileFormat Format, string Name)
 public sealed partial class FilesSettingsDraft : ObservableObject
 {
     public FilesSettingsDraft(
+        string userName,
         string sessionDirectory,
+        string sessionPrefix,
         string snapshotPrefix,
         string workingDirectory,
-        string shineStackerPythonExecutable,
         ImageFileFormat snapshotFormat)
     {
+        UserName = userName;
         _sessionDirectory = sessionDirectory;
+        _sessionPrefix = sessionPrefix;
         _snapshotPrefix = snapshotPrefix;
         _workingDirectory = workingDirectory;
-        _shineStackerPythonExecutable = shineStackerPythonExecutable;
         _snapshotFormat = snapshotFormat;
         Formats =
         [
@@ -30,11 +34,29 @@ public sealed partial class FilesSettingsDraft : ObservableObject
         ];
     }
 
+    partial void OnSessionDirectoryChanged(string value) => OnPropertyChanged(nameof(SessionFolderExample));
+    partial void OnSessionPrefixChanged(string value) => OnPropertyChanged(nameof(SessionFolderExample));
+
+    private string BuildSessionFolderExample()
+    {
+        try
+        {
+            string name = SessionFolderName.Next(SessionDirectory, SessionPrefix, DateOnly.FromDateTime(DateTime.Now));
+            return string.IsNullOrWhiteSpace(SessionDirectory) ? name : Path.Combine(SessionDirectory, name);
+        }
+        catch
+        {
+            return SessionFolderName.Next(string.Empty, SessionPrefix, DateOnly.FromDateTime(DateTime.Now));
+        }
+    }
+
+    public string UserName { get; }
     public IReadOnlyList<ImageFormatOption> Formats { get; }
+    public string SessionFolderExample => BuildSessionFolderExample();
 
     [ObservableProperty] private string _sessionDirectory;
+    [ObservableProperty] private string _sessionPrefix;
     [ObservableProperty] private string _snapshotPrefix;
     [ObservableProperty] private string _workingDirectory;
-    [ObservableProperty] private string _shineStackerPythonExecutable;
     [ObservableProperty] private ImageFileFormat _snapshotFormat;
 }

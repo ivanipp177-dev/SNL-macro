@@ -130,10 +130,11 @@
         <DataTemplate DataType="{x:Type local:SnapshotTab}">
             <DockPanel LastChildFill="True">
                 <Border DockPanel.Dock="Top" Background="#FFF3F7FB" BorderBrush="#FFD3DFEA" BorderThickness="0,0,0,1"
-                        Padding="10,6" Visibility="{Binding ProcessingSummary, Converter={x:Static local:NotNullToVisibility.Instance}}">
+                        Padding="10,6" Visibility="{Binding ShowProcessingDetails, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
                         <TextBlock Text="{Binding ProcessingSummary}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                        <ItemsControl ItemsSource="{Binding ProcessingStageTimings}">
+                        <ItemsControl ItemsSource="{Binding ProcessingStageTimings}"
+                                      Visibility="{Binding ShowProcessingDetails, Converter={StaticResource BoolToVis}}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel LastChildFill="True" Margin="0,1">
@@ -215,15 +216,16 @@
                 <MenuItem Header="Выход" Click="Exit_Click"/>
             </MenuItem>
             <MenuItem Header="Сеанс">
-                <MenuItem Header="Новый сеанс..." Click="NewSession_Click"
-                          IsEnabled="{Binding IsSessionActive, Converter={x:Static local:InvertBool.Instance}}"/>
+                <MenuItem Header="Новый сеанс" Click="NewSession_Click"
+                          IsEnabled="{Binding IsSessionActive, Converter={x:Static local:InvertBool.Instance}}"
+                          ToolTip="Создать следующую папку: префикс, дата и номер за сегодня"/>
                 <MenuItem Header="Завершить сеанс" Click="EndSession_Click" IsEnabled="{Binding IsSessionActive}"/>
                 <Separator/>
                 <MenuItem Header="Журнал событий..." Click="SessionEventLog_Click" IsEnabled="{Binding HasSessionHistory}"/>
             </MenuItem>
-            <MenuItem Header="Методики" ItemsSource="{Binding Methods}" IsEnabled="{Binding IsSessionActive}"
+            <MenuItem Header="Методики" ItemsSource="{Binding Methods}"
                       Visibility="{Binding HasMethods, Converter={StaticResource BoolToVis}}"
-                      ToolTip="Сначала создайте сеанс">
+                      ToolTip="Если сеанса нет, он будет создан автоматически">
                 <MenuItem.ItemContainerStyle>
                     <Style TargetType="{x:Type MenuItem}">
                         <Setter Property="Header" Value="{Binding Name}"/>
@@ -235,6 +237,10 @@
                 <MenuItem Header="Камера..." Click="CameraSettings_Click"/>
                 <MenuItem Header="Оптическая система..." Click="OpticalSystemSettings_Click"/>
                 <MenuItem Header="Файлы..." Click="FilesSettings_Click"/>
+                <MenuItem Header="EDF..." Click="EdfSettings_Click"
+                          IsEnabled="{Binding CanOpenEdfSettings}"
+                          ToolTip="Сначала откройте камеру"
+                          ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem Header="Папка видеозаписей..." Click="SettingsFolders_Click"/>
                 <Separator/>
                 <MenuItem Header="Права доступа..." Click="AccessControl_Click"
@@ -352,66 +358,12 @@
                                             MinWidth="96" Padding="7,5" Margin="0,0,6,0"/>
                                     <Button Command="{Binding PreprocessEdfCommand}"
                                             Content="{Binding EdfPreprocessButtonText}"
-                                            ToolTip="Запустить выбранный EDF-метод: алгоритмы 1–3 — встроенный пробный стек, Sh — Shine Stacker. Исходный стек не изменяется."
+                                            ToolTip="Собрать стек ShineStacker. Исходный стек не изменяется. Отбор кадров выполняется только если включён флажок ниже."
                                             MinWidth="124" Padding="7,5"/>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0"
-                                            ToolTip="{Binding EdfAlgorithmDescription}">
-                                    <TextBlock Text="Алгоритм EDF:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
-                                    <Button Content="1" Command="{Binding SelectEdfAlgorithm1Command}" Width="26" Height="24" Padding="0" Margin="1">
-                                        <Button.Style>
-                                            <Style TargetType="Button">
-                                                <Setter Property="Background" Value="#FFE9EDF2"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsEdfAlgorithm1Selected}" Value="True">
-                                                        <Setter Property="Background" Value="#FF8CC8F2"/>
-                                                        <Setter Property="FontWeight" Value="Bold"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="2" Command="{Binding SelectEdfAlgorithm2Command}" Width="26" Height="24" Padding="0" Margin="1">
-                                        <Button.Style>
-                                            <Style TargetType="Button">
-                                                <Setter Property="Background" Value="#FFE9EDF2"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsEdfAlgorithm2Selected}" Value="True">
-                                                        <Setter Property="Background" Value="#FF8CC8F2"/>
-                                                        <Setter Property="FontWeight" Value="Bold"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="3" Command="{Binding SelectEdfAlgorithm3Command}" Width="26" Height="24" Padding="0" Margin="1">
-                                        <Button.Style>
-                                            <Style TargetType="Button">
-                                                <Setter Property="Background" Value="#FFE9EDF2"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsEdfAlgorithm3Selected}" Value="True">
-                                                        <Setter Property="Background" Value="#FF8CC8F2"/>
-                                                        <Setter Property="FontWeight" Value="Bold"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Sh" Command="{Binding SelectEdfAlgorithm4Command}" Width="34" Height="24" Padding="0" Margin="1"
-                                            ToolTip="Shine Stacker: Python API, rigid-выравнивание и пирамидальный фьюжн с halo reduction.">
-                                        <Button.Style>
-                                            <Style TargetType="Button">
-                                                <Setter Property="Background" Value="#FFE9EDF2"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsEdfAlgorithm4Selected}" Value="True">
-                                                        <Setter Property="Background" Value="#FF8CC8F2"/>
-                                                        <Setter Property="FontWeight" Value="Bold"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </StackPanel>
+                                <CheckBox Content="Отбор кадров" IsChecked="{Binding ExcludeCoincidentEdfFrames}"
+                                          HorizontalAlignment="Center" Margin="0,4,0,0" FontSize="11"
+                                          ToolTip="Перед сборкой исключать кадры, совпадающие с уже отобранным. На контрастных объектах слияние быстрее. На полупрозрачных лучше выключить: отбор может оставить слишком мало кадров."/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
                                         Visibility="{Binding IsSnapshotSelected, Converter={StaticResource BoolToVis}}">

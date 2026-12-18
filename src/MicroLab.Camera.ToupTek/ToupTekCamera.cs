@@ -56,7 +56,7 @@ public sealed class ToupTekCameraProvider : ICameraProvider
     }
 }
 
-public sealed class ToupTekCamera : ICamera, ICameraImageControls
+public sealed class ToupTekCamera : ICamera, ICameraImageControls, ICameraOrientation
 {
     private readonly Toupcam _cam;
     private readonly object _lock = new();
@@ -64,6 +64,7 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
     private Frame? _latest;
     private long _total;
     private long _seq;
+    private int _orientationBits;
     private int _width, _height;
     private volatile bool _running;
     private bool _disposed;
@@ -95,6 +96,11 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
     }
     public long TotalFrames => Interlocked.Read(ref _total);
     public ICameraImageControls? Controls => this;
+    public FrameOrientation Orientation
+    {
+        get => FrameOrientation.FromBits(Volatile.Read(ref _orientationBits));
+        set => Volatile.Write(ref _orientationBits, value.ToBits());
+    }
 
     public double MeasuredFps
     {
@@ -187,6 +193,7 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls
         {
             if (!_cam.PullImage(buffer.Buffer, 0, 32, stride, out Toupcam.FrameInfoV4 _)) return;
             if (!_running) return;
+            FrameOrientationTransform.Apply(Orientation, buffer.Buffer, w, h, stride, PixelFormat.Bgr32);
 
             var frame = new Frame(w, h, PixelFormat.Bgr32, buffer.Buffer, stride, _seq++, DateTimeOffset.Now, buffer);
             buffer = null;

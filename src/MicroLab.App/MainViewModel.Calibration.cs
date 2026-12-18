@@ -196,8 +196,13 @@ public sealed partial class MainViewModel
         return string.Join(Environment.NewLine, lines);
     }
 
+    private FrameOrientation _cameraOrientationBeforeSettings;
+
     public CameraSettingsDraft CreateCameraSettingsDraft()
     {
+        _cameraOrientationBeforeSettings = SavedCameraOrientation();
+        RememberCameraControlsForCancel();
+        var (exposureMs, exposureMin, exposureMax, gain, gainMin, gainMax, gainSupported) = StartupControlSeed();
         return new CameraSettingsDraft(
             Cameras.ToArray(),
             SelectedCamera,
@@ -205,11 +210,69 @@ public sealed partial class MainViewModel
             IsRecording,
             SelectedResolution ?? _preferences.VideoResolution,
             _preferences.PhotoResolution,
-            _preferences.AutoExposureOnStartup);
+            _preferences.AutoExposureOnStartup,
+            exposureMs,
+            exposureMin,
+            exposureMax,
+            gain,
+            gainMin,
+            gainMax,
+            gainSupported,
+            _preferences.StartupExposureMs is not null,
+            _preferences.StartupGain is not null,
+            _preferences.CameraRotate180,
+            _preferences.CameraFlipHorizontal,
+            _preferences.CameraFlipVertical,
+            CanChangeCameraOrientation);
+    }
+
+    public void PreviewCameraOrientation(FrameOrientation orientation)
+    {
+        if (!CanChangeCameraOrientation) return;
+        _session.SetOrientation(orientation);
+        Status = DescribeCameraOrientation(orientation);
+    }
+
+    public void RestoreCameraOrientation()
+    {
+        if (_session.Orientation == _cameraOrientationBeforeSettings) return;
+        _session.SetOrientation(_cameraOrientationBeforeSettings);
+        Status = DescribeCameraOrientation(_cameraOrientationBeforeSettings);
+    }
+
+    private FrameOrientation SavedCameraOrientation() =>
+        new(_preferences.CameraRotate180, _preferences.CameraFlipHorizontal, _preferences.CameraFlipVertical);
+
+    private void SetCameraOrientation(FrameOrientation orientation, bool persist)
+    {
+        _session.SetOrientation(orientation);
+        if (!persist) return;
+        if (_preferences.CameraRotate180 == orientation.Rotate180 &&
+            _preferences.CameraFlipHorizontal == orientation.FlipHorizontal &&
+            _preferences.CameraFlipVertical == orientation.FlipVertical)
+            return;
+        _preferences.CameraRotate180 = orientation.Rotate180;
+        _preferences.CameraFlipHorizontal = orientation.FlipHorizontal;
+        _preferences.CameraFlipVertical = orientation.FlipVertical;
+        _preferences.Save();
+        Status = DescribeCameraOrientation(orientation);
+        RecordSessionEvent("camera", DescribeCameraOrientation(orientation));
+    }
+
+    private static string DescribeCameraOrientation(FrameOrientation orientation)
+    {
+        if (orientation.IsIdentity) return "Ориентация изображения: без изменений";
+        var parts = new List<string>(3);
+        if (orientation.Rotate180) parts.Add("поворот на 180°");
+        if (orientation.FlipHorizontal) parts.Add("отражение по горизонтали");
+        if (orientation.FlipVertical) parts.Add("отражение по вертикали");
+        return "Ориентация изображения: " + string.Join(", ", parts);
     }
 
     public void ApplyCameraSettings(CameraSettingsDraft draft)
     {
+        if (CanChangeCameraOrientation)
+            SetCameraOrientation(draft.Orientation, persist: true);
         if (IsRecording && (!SameCamera(SelectedCamera, draft.SelectedCamera) ||
             draft.VideoResolution != _session.Camera?.CurrentResolution))
             throw new InvalidOperationException("Остановите запись перед сменой камеры или разрешения видео.");
@@ -221,6 +284,12 @@ public sealed partial class MainViewModel
         }
 
         _preferences.AutoExposureOnStartup = draft.AutoExposureOnStartup;
+        if (draft.ExposureSpecified) _preferences.StartupExposureMs = draft.ExposureMs;
+        if (draft.GainSpecified) _preferences.StartupGain = draft.Gain;
+        _preferences.StartupExposureMinMs = draft.ExposureMinMs;
+        _preferences.StartupExposureMaxMs = draft.ExposureMaxMs;
+        _preferences.StartupGainMin = draft.GainMin;
+        _preferences.StartupGainMax = draft.GainMax;
         if (draft.SelectedCamera is { } selectedCamera)
         {
             _preferences.CameraProvider = selectedCamera.Provider;
@@ -239,11 +308,125 @@ public sealed partial class MainViewModel
         else if (draft.SelectedCamera is { } currentCamera)
             ApplyCameraResolutionPreferences(currentCamera, draft.VideoResolution, draft.PhotoResolution);
 
+        ApplyStartupCameraControls();
+    }
+
+    private bool _restoreCameraControls;
+    private bool _restoreAutoExposure;
+    private uint _restoreExposureUs;
+    private ushort _restoreGain;
+
+    public void RememberCameraControlsForCancel()
+    {
+        if (_session.Camera?.Controls is not { } controls)
+        {
+            _restoreCameraControls = false;
+            return;
+        }
+        _restoreCameraControls = true;
+        _restoreAutoExposure = controls.AutoExposure;
+        _restoreExposureUs = controls.ExposureTimeUs;
+        _restoreGain = controls.Gain;
+    }
+
+    public void RestoreCameraExposure()
+    {
+        if (!_restoreCameraControls || _session.Camera?.Controls is not { } controls) return;
+        controls.AutoExposure = _restoreAutoExposure;
+        if (!_restoreAutoExposure)
+        {
+            controls.ExposureTimeUs = _restoreExposureUs;
+            if (controls.GainRange is not null) controls.Gain = _restoreGain;
+        }
+        LoadControls();
+    }
+
+    public void PreviewCameraExposure(bool autoExposure, double exposureMs, double gain)
+    {
+        if (_session.Camera?.Controls is not { } controls) return;
+        controls.AutoExposure = autoExposure;
+        if (!autoExposure)
+        {
+            var (minUs, maxUs) = controls.ExposureTimeRange;
+            controls.ExposureTimeUs = (uint)Math.Clamp(exposureMs * 1000, minUs, Math.Max(minUs, maxUs));
+            if (controls.GainRange is { } range)
+                controls.Gain = (ushort)Math.Clamp(Math.Round(gain), range.Min, range.Max);
+        }
+        LoadControls();
+    }
+
+    private (double ExposureMs, double ExposureMinMs, double ExposureMaxMs, double Gain, double GainMin, double GainMax, bool GainSupported) StartupControlSeed()
+    {
+        double exposureMin = _preferences.StartupExposureMinMs;
+        double exposureMax = _preferences.StartupExposureMaxMs;
+        double gainMin = _preferences.StartupGainMin;
+        double gainMax = _preferences.StartupGainMax;
+        double exposureMs = _preferences.StartupExposureMs ?? 20;
+        double gain = _preferences.StartupGain ?? gainMin;
+        bool gainSupported = true;
         if (_session.Camera?.Controls is { } controls)
         {
-            controls.AutoExposure = draft.AutoExposureOnStartup;
-            LoadControls();
+            var (minUs, maxUs) = controls.ExposureTimeRange;
+            exposureMin = minUs / 1000.0;
+            exposureMax = Math.Min(maxUs / 1000.0, 2000);
+            if (_preferences.StartupExposureMs is null)
+                exposureMs = controls.ExposureTimeUs / 1000.0;
+            if (controls.GainRange is { } range)
+            {
+                gainMin = range.Min;
+                gainMax = range.Max;
+                if (_preferences.StartupGain is null)
+                    gain = controls.Gain;
+            }
+            else
+            {
+                gainSupported = false;
+            }
         }
+        if (exposureMax <= exposureMin) exposureMax = exposureMin + 0.001;
+        exposureMs = Math.Clamp(exposureMs, exposureMin, exposureMax);
+        if (gainMax <= gainMin) gainMax = gainMin + 1;
+        gain = Math.Clamp(gain, gainMin, gainMax);
+        return (exposureMs, exposureMin, exposureMax, gain, gainMin, gainMax, gainSupported);
+    }
+
+    public bool TryGetCameraControlRanges(out double exposureMinMs, out double exposureMaxMs,
+        out double gainMin, out double gainMax, out bool gainSupported)
+    {
+        exposureMinMs = 0.1;
+        exposureMaxMs = 2000;
+        gainMin = 100;
+        gainMax = 500;
+        gainSupported = false;
+        if (_session.Camera?.Controls is not { } controls) return false;
+        var (minUs, maxUs) = controls.ExposureTimeRange;
+        exposureMinMs = minUs / 1000.0;
+        exposureMaxMs = Math.Min(maxUs / 1000.0, 2000);
+        if (exposureMaxMs <= exposureMinMs) exposureMaxMs = exposureMinMs + 0.001;
+        if (controls.GainRange is { } range)
+        {
+            gainMin = range.Min;
+            gainMax = range.Max > range.Min ? range.Max : range.Min + 1;
+            gainSupported = true;
+        }
+        return true;
+    }
+
+    private void ApplyStartupCameraControls()
+    {
+        if (_session.Camera?.Controls is not { } controls) return;
+        controls.AutoExposure = _preferences.AutoExposureOnStartup;
+        if (!_preferences.AutoExposureOnStartup)
+        {
+            if (_preferences.StartupExposureMs is { } exposureMs && double.IsFinite(exposureMs) && exposureMs > 0)
+            {
+                var (minUs, maxUs) = controls.ExposureTimeRange;
+                controls.ExposureTimeUs = (uint)Math.Clamp(exposureMs * 1000, minUs, Math.Max(minUs, maxUs));
+            }
+            if (_preferences.StartupGain is { } gain && controls.GainRange is { } range)
+                controls.Gain = (ushort)Math.Clamp(Math.Round(gain), range.Min, range.Max);
+        }
+        LoadControls();
     }
 
     private void ApplyCameraResolutionPreferences(CameraInfo camera, Resolution? video, Resolution? photo)

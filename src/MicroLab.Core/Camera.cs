@@ -65,6 +65,15 @@ public interface ICamera : IDisposable
     ICameraImageControls? Controls { get; }
 }
 
+/// <summary>
+/// Компенсация положения камеры. Преобразование выполняется до публикации кадра,
+/// поэтому предпросмотр, снимок, видео и EDF видят одно и то же изображение.
+/// </summary>
+public interface ICameraOrientation
+{
+    FrameOrientation Orientation { get; set; }
+}
+
 /// <summary>Экспозиция, усиление, баланс белого.</summary>
 public interface ICameraImageControls
 {

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>ShineStacker.Sharp</RootNamespace>
+    <AssemblyName>ShineStacker.Sharp</AssemblyName>
+    <Authors>Ivan Prikhodko contributors</Authors>
+    <Company>Ivan Prikhodko contributors</Company>
+    <Product>ShineStacker.Sharp</Product>
+    <Copyright>Copyright (C) 2026 Ivan Prikhodko contributors. Licensed under LGPL-3.0-or-later.</Copyright>
+    <Description>Replaceable LGPL-3.0 EDF library: rigid alignment and Laplacian pyramid fusion with halo reduction. A derivative of Shine Stacker algorithms, without Python. Licensed under LGPL-3.0-or-later.</Description>
+    <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenCvSharp4" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>License</_Parameter1>
+      <_Parameter2>LGPL-3.0-or-later</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="COPYING.LGPL-3.0.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

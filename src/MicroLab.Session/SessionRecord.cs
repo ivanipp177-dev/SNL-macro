@@ -8,6 +8,10 @@ public sealed record SessionRecord(
     DateTimeOffset StartedAt,
     DateTimeOffset? EndedAt = null);
 
+public sealed record StackFrameCleanup(
+    IReadOnlyList<string> RemovedFolders,
+    IReadOnlyList<string> FailedFolders);
+
 public sealed record SessionEvent(
     Guid Id,
     DateTimeOffset Timestamp,

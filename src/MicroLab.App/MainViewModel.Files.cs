@@ -325,8 +325,7 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void OpenFolder()
     {
-        Directory.CreateDirectory(OutputDirectory);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{OutputDirectory}\"") { UseShellExecute = true });
+        RevealFolder(DefaultSaveDirectory);
     }
 
     public void SetOutputDirectory(string dir)
@@ -336,36 +335,57 @@ public sealed partial class MainViewModel
         OutputDirectory = directory;
         _session.Settings.OutputDirectory = directory;
         _preferences.VideoDirectory = directory;
+        _preferences.VideoDirectoryIsCustom = true;
         _preferences.Save();
     }
 
+    public string DefaultSaveDirectory =>
+        _sessionService.IsActive && _sessionService.Current is { } current &&
+        !string.IsNullOrWhiteSpace(current.Record.Folder)
+            ? current.Record.Folder
+            : WorkingDirectory;
+
+    public void RevealFolder(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Could not open folder {Folder}", folder);
+        }
+    }
+
     public FilesSettingsDraft CreateFilesSettingsDraft() => new(
+        _identity.UserName,
         _preferences.SessionDirectory,
+        _preferences.SessionPrefix,
         _preferences.SnapshotPrefix,
         _preferences.WorkingDirectory,
-        _preferences.ShineStackerPythonExecutable,
         _preferences.SnapshotFormat);
 
     public void ApplyFilesSettings(FilesSettingsDraft draft)
     {
         if (string.IsNullOrWhiteSpace(draft.SessionDirectory) || string.IsNullOrWhiteSpace(draft.WorkingDirectory))
-            throw new InvalidOperationException("Укажите папки для снимков и для работы с файлами.");
+            throw new InvalidOperationException("Укажите папку сеансов и рабочую папку.");
         string sessionDirectory = Path.GetFullPath(draft.SessionDirectory.Trim());
         string workingDirectory = Path.GetFullPath(draft.WorkingDirectory.Trim());
         string prefix = draft.SnapshotPrefix.Trim();
+        string sessionPrefix = MicroLab.Session.SessionFolderName.Sanitize(draft.SessionPrefix);
         if (string.IsNullOrWhiteSpace(prefix) || prefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new InvalidOperationException("Укажите префикс имени файла без недопустимых символов.");
         if (!Enum.IsDefined(draft.SnapshotFormat))
             throw new InvalidOperationException("Выбран неизвестный формат сохранения.");
 
         _preferences.SessionDirectory = sessionDirectory;
+        _preferences.SessionPrefix = sessionPrefix;
         _preferences.WorkingDirectory = workingDirectory;
-        _preferences.ShineStackerPythonExecutable = string.IsNullOrWhiteSpace(draft.ShineStackerPythonExecutable)
-            ? "python"
-            : draft.ShineStackerPythonExecutable.Trim();
         _preferences.SnapshotPrefix = prefix;
         _preferences.SnapshotFormat = draft.SnapshotFormat;
-        _session.Settings.SnapshotDirectory = sessionDirectory;
+        if (!_sessionService.IsActive)
+            _session.Settings.SnapshotDirectory = sessionDirectory;
         _session.Settings.SnapshotPrefix = prefix;
         _preferences.Save();
     }

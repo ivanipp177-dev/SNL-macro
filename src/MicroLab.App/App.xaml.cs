@@ -31,7 +31,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             _services?.GetService<ILogger<App>>()?.LogCritical(args.Exception, "Unhandled UI exception");
-            MessageBox.Show(args.Exception.Message, "MicroLab — ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(args.Exception.Message, "SNL-macro — ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
 

@@ -3,7 +3,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <AssemblyName>MicroLab</AssemblyName>
+    <AssemblyName>SNL-macro</AssemblyName>
+    <Product>SNL-macro</Product>
     <RootNamespace>MicroLab.App</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

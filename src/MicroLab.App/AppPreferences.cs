@@ -86,16 +86,16 @@ internal sealed class AppPreferences
         Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) is { Length: > 0 } pictures
             ? pictures
             : DefaultWorkingDirectory,
-        "MicroLab", "Sessions");
+        "SNL-macro", "Sessions");
 
     private static string LegacyPreferencesPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicroLab", "settings.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SNL-macro", "settings.json");
 
     private static string ProfilePreferencesPath(string accountId)
     {
         string safeId = new string(accountId.Where(char.IsLetterOrDigit).ToArray());
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MicroLab", "Profiles", safeId, "settings.json");
+            "SNL-macro", "Profiles", safeId, "settings.json");
     }
 
     public static AppPreferences Load(string? accountId = null, bool importLegacySettings = false)

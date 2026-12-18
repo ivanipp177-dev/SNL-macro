@@ -52,7 +52,7 @@ public sealed class AccessControlStore
     public AccessControlStore(string? path = null)
     {
         _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MicroLab", "access-control.json");
+            "SNL-macro", "access-control.json");
         _accounts = LoadAccounts();
         EnsureBuiltInAccounts();
     }

@@ -74,7 +74,7 @@ public partial class App : Application
         {
             builder.SetMinimumLevel(LogLevel.Information);
             builder.AddProvider(new FileLoggerProvider(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicroLab", "Logs")));
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SNL-macro", "Logs")));
         });
         // Подключение модулей. Новый функционал = новая библиотека + строка здесь.
         services.AddModule<ToupTekCameraModule>();

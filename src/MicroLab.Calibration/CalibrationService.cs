@@ -1,6 +1,6 @@
 namespace MicroLab.Calibration;
 
-/// <summary>Точный поиск с явным fallback crop: сохраняется масштаб физического пикселя.</summary>
+/// <summary>Точный поиск стереокалибровки с явным пересчётом по зуму, линзе и выходному разрешению.</summary>
 public sealed class CalibrationService : ICalibrationService
 {
     private IReadOnlyDictionary<CalibrationKey, CalibrationRecord> _recordsByKey =
@@ -48,41 +48,24 @@ public sealed class CalibrationService : ICalibrationService
         if (records.TryGetValue(key, out CalibrationRecord? exact))
             return new CalibrationValidationResult(CalibrationValidityStatus.Valid, exact);
 
-        // Fallback between supported output modes assumes the field of view is unchanged:
-        // doubling output pixels halves object-space µm/px. Apply X/Y ratios independently.
         CalibrationRecord? reference = records.Values
-            .Where(record => record.Key.CameraId == opticalSystem.CameraId &&
-                record.Key.MicroscopeMode == opticalSystem.MicroscopeMode &&
-                (opticalSystem.MicroscopeMode == CalibrationMicroscopeMode.Stereo ||
-                 record.Key.ObjectiveMagnification == opticalSystem.ObjectiveMagnification))
+            .Where(record => record.Key.CameraId == opticalSystem.CameraId)
             .OrderByDescending(record => record.CalibratedAt)
             .FirstOrDefault();
         if (reference is null)
             return new CalibrationValidationResult(CalibrationValidityStatus.MissingCalibration, null);
 
-        if (opticalSystem.MicroscopeMode == CalibrationMicroscopeMode.Stereo)
-        {
-            // In stereo optics object-space µm/px varies inversely with zoom and
-            // nominal front-lens magnification. This lets one measured setup seed
-            // the configured zoom/lens combinations without mixing them with revolver records.
-            double zoomFactor = (double)reference.Key.ObjectiveMagnification / opticalSystem.ObjectiveMagnification;
-            double lensFactor = reference.Key.FrontLensMagnification / opticalSystem.FrontLensMagnification;
-            double scaleFactorX = zoomFactor * lensFactor * reference.Key.Width / (double)currentResolution.Width;
-            double scaleFactorY = zoomFactor * lensFactor * reference.Key.Height / (double)currentResolution.Height;
-            var extrapolated = new CalibrationRecord(key,
-                reference.MicrometersPerPixelX * scaleFactorX,
-                reference.MicrometersPerPixelY * scaleFactorY,
-                reference.CalibratedAt);
-            return new CalibrationValidationResult(CalibrationValidityStatus.AssumedResolutionRescaling, extrapolated);
-        }
-
-        double revolverScaleFactorX = reference.Key.Width / (double)currentResolution.Width;
-        double revolverScaleFactorY = reference.Key.Height / (double)currentResolution.Height;
-        var rescaled = new CalibrationRecord(key,
-            reference.MicrometersPerPixelX * revolverScaleFactorX,
-            reference.MicrometersPerPixelY * revolverScaleFactorY,
+        // In stereo optics object-space µm/px varies inversely with zoom and
+        // nominal front-lens magnification. Output-size ratios are applied independently per axis.
+        double zoomFactor = (double)reference.Key.ObjectiveMagnification / opticalSystem.ObjectiveMagnification;
+        double lensFactor = reference.Key.FrontLensMagnification / opticalSystem.FrontLensMagnification;
+        double scaleFactorX = zoomFactor * lensFactor * reference.Key.Width / (double)currentResolution.Width;
+        double scaleFactorY = zoomFactor * lensFactor * reference.Key.Height / (double)currentResolution.Height;
+        var extrapolated = new CalibrationRecord(key,
+            reference.MicrometersPerPixelX * scaleFactorX,
+            reference.MicrometersPerPixelY * scaleFactorY,
             reference.CalibratedAt);
-        return new CalibrationValidationResult(CalibrationValidityStatus.AssumedResolutionRescaling, rescaled);
+        return new CalibrationValidationResult(CalibrationValidityStatus.AssumedResolutionRescaling, extrapolated);
     }
 
     public bool IsCalibrationValid(OpticalSystemContext opticalSystem,

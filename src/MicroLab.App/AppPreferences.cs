@@ -1,10 +1,7 @@
 using System.IO;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using MicroLab.Calibration;
 using MicroLab.Core;
 using MicroLab.Imaging;
-using CalibrationRecordModel = MicroLab.Calibration.CalibrationRecord;
 
 namespace MicroLab.App;
 
@@ -26,7 +23,7 @@ public enum MeasurementResultFormat
 
 internal sealed class AppPreferences
 {
-    [JsonIgnore] private string? _storagePath;
+    private string? _storagePath;
 
     public AppPreferences() { }
 
@@ -38,8 +35,6 @@ internal sealed class AppPreferences
     public string SessionPrefix { get; set; } = "S";
     public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
     public int CurrentObjectiveMagnification { get; set; } = 4;
-    public List<ObjectiveProfile> Objectives { get; set; } = ObjectiveProfile.CreateDefaults();
-    public MicroscopeDesignType MicroscopeType { get; set; } = MicroscopeDesignType.Revolver;
     public List<int> StereoMagnifications { get; set; } = [1, 2, 3, 4, 5, 6];
     public List<double> FrontLensMagnifications { get; set; } = [0.75, 1.0, 2.0];
     public double SelectedFrontLensMagnification { get; set; } = 1.0;
@@ -70,13 +65,6 @@ internal sealed class AppPreferences
     public bool EdfDeleteStackFramesOnNewSession { get; set; }
     public Resolution? VideoResolution { get; set; }
     public Resolution? PhotoResolution { get; set; }
-    [JsonIgnore]
-    public List<CalibrationRecordModel> Calibrations { get; set; } = [];
-
-    // Raw JSON permits one-time migration from the pre-library record shape.
-    [JsonPropertyName("Calibrations")]
-    public List<JsonElement>? SerializedCalibrations { get; set; }
-
     private static string DefaultWorkingDirectory =>
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } path
             ? path
@@ -115,33 +103,6 @@ internal sealed class AppPreferences
                 ? JsonSerializer.Deserialize<AppPreferences>(File.ReadAllText(sourcePath), serializerOptions) ?? new AppPreferences()
                 : new AppPreferences();
             preferences._storagePath = profilePath;
-            bool migratedCalibrationRecords = false;
-            var calibrationRecords = new List<CalibrationRecordModel>();
-            foreach (JsonElement item in preferences.SerializedCalibrations ?? [])
-            {
-                try
-                {
-                    if (TryGetProperty(item, "Key", out _))
-                    {
-                        var current = item.Deserialize<CalibrationRecordModel>(serializerOptions);
-                        if (current is not null) calibrationRecords.Add(current);
-                    }
-                    else
-                    {
-                        var legacy = item.Deserialize<LegacyCalibrationSettingsEntry>(serializerOptions);
-                        if (legacy is null) continue;
-                        calibrationRecords.Add(LegacyCalibrationSettingsMigration.Migrate(
-                            new LegacyCalibrationEntry(legacy.ObjectiveMagnification, legacy.Width, legacy.Height,
-                                legacy.MicrometersPerPixel, legacy.CalibratedAt), preferences.CameraId));
-                        migratedCalibrationRecords = true;
-                    }
-                }
-                catch
-                {
-                    // Skip malformed individual records while retaining the rest of the settings file.
-                }
-            }
-            preferences.Calibrations = calibrationRecords;
             if (string.IsNullOrWhiteSpace(preferences.SessionDirectory))
                 preferences.SessionDirectory = DefaultSessionDirectory;
             if (string.IsNullOrWhiteSpace(preferences.WorkingDirectory))
@@ -158,21 +119,6 @@ internal sealed class AppPreferences
             preferences.SessionPrefix = MicroLab.Session.SessionFolderName.Sanitize(preferences.SessionPrefix);
             if (!Enum.IsDefined(preferences.SnapshotFormat))
                 preferences.SnapshotFormat = ImageFileFormat.Png;
-            preferences.Objectives ??= ObjectiveProfile.CreateDefaults();
-            preferences.Objectives = preferences.Objectives
-                .Where(objective => objective is not null && objective.Magnification > 0 &&
-                    (!objective.NumericalAperture.HasValue ||
-                     (double.IsFinite(objective.NumericalAperture.Value) && objective.NumericalAperture.Value > 0)) &&
-                    (!objective.WorkingDistanceMm.HasValue ||
-                     (double.IsFinite(objective.WorkingDistanceMm.Value) && objective.WorkingDistanceMm.Value > 0)))
-                .GroupBy(objective => objective.Magnification)
-                .Select(group => group.First())
-                .OrderBy(objective => objective.Magnification)
-                .ToList();
-            if (preferences.Objectives.Count == 0)
-                preferences.Objectives = ObjectiveProfile.CreateDefaults();
-            if (!Enum.IsDefined(preferences.MicroscopeType))
-                preferences.MicroscopeType = MicroscopeDesignType.Revolver;
             preferences.StereoMagnifications ??= [1, 2, 3, 4, 5, 6];
             preferences.StereoMagnifications = preferences.StereoMagnifications
                 .Where(value => value > 0)
@@ -193,13 +139,8 @@ internal sealed class AppPreferences
                 preferences.SelectedFrontLensMagnification = preferences.FrontLensMagnifications.Contains(1.0)
                     ? 1.0
                     : preferences.FrontLensMagnifications[0];
-            bool selectedMagnificationAvailable = preferences.MicroscopeType == MicroscopeDesignType.Revolver
-                ? preferences.Objectives.Any(objective => objective.Magnification == preferences.CurrentObjectiveMagnification)
-                : preferences.StereoMagnifications.Contains(preferences.CurrentObjectiveMagnification);
-            if (!selectedMagnificationAvailable)
-                preferences.CurrentObjectiveMagnification = preferences.MicroscopeType == MicroscopeDesignType.Revolver
-                    ? preferences.Objectives[0].Magnification
-                    : preferences.StereoMagnifications[0];
+            if (!preferences.StereoMagnifications.Contains(preferences.CurrentObjectiveMagnification))
+                preferences.CurrentObjectiveMagnification = preferences.StereoMagnifications[0];
             if (preferences.CMountMagnification is { } cMount &&
                 (!double.IsFinite(cMount) || cMount < 0.30 || cMount > 2.50))
                 preferences.CMountMagnification = null;
@@ -234,8 +175,7 @@ internal sealed class AppPreferences
             preferences.EdfIntervalHighMs = EdfCaptureProfile.SnapInterval(preferences.EdfIntervalHighMs);
             if (preferences.EdfResolution is { } edfResolution && (edfResolution.Width <= 0 || edfResolution.Height <= 0))
                 preferences.EdfResolution = null;
-            preferences.Calibrations ??= [];
-            if (migratedCalibrationRecords || importedLegacy)
+            if (importedLegacy)
             {
                 try { preferences.Save(); } catch { /* keep loaded settings even if the profile cannot be persisted */ }
             }
@@ -247,36 +187,8 @@ internal sealed class AppPreferences
         }
     }
 
-    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            foreach (JsonProperty property in element.EnumerateObject())
-            {
-                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    value = property.Value;
-                    return true;
-                }
-            }
-        }
-        value = default;
-        return false;
-    }
-
-    public sealed class LegacyCalibrationSettingsEntry
-    {
-        public LegacyCalibrationSettingsEntry() { }
-        public int ObjectiveMagnification { get; set; }
-        public int Width { get; set; }
-        public int Height { get; set; }
-        public double MicrometersPerPixel { get; set; }
-        public DateTimeOffset CalibratedAt { get; set; }
-    }
-
     public void Save()
     {
-        SerializedCalibrations = Calibrations.Select(record => JsonSerializer.SerializeToElement(record)).ToList();
         string path = _storagePath ?? ProfilePreferencesPath("default");
         string directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory);

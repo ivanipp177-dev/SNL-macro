@@ -63,9 +63,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _preferencesOwnerId = identity.Id;
         _logger = logger;
         _preferences = AppPreferences.Load(identity.Id, importLegacySettings: identity.Role == AccessRole.Admin);
-        _calibrationService.ReplaceRecords(_preferences.Calibrations);
-        foreach (ObjectiveProfile objective in _preferences.Objectives)
-            Objectives.Add(objective.Clone());
+        _calibrationService.ReplaceRecords(CalibrationStore.Load());
         foreach (double magnification in _preferences.FrontLensMagnifications)
             FrontLensMagnifications.Add(magnification);
         _currentObjectiveMagnification = _preferences.CurrentObjectiveMagnification;
@@ -109,7 +107,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<WorkspaceTab> WorkspaceTabs { get; } = [];
     public ObservableCollection<CameraInfo> Cameras { get; } = [];
     public ObservableCollection<Resolution> Resolutions { get; } = [];
-    public ObservableCollection<ObjectiveProfile> Objectives { get; } = [];
     public ObservableCollection<int> PreviewMagnifications { get; } = [];
     public ObservableCollection<double> FrontLensMagnifications { get; } = [];
     public ObservableCollection<MeasurementResultRow> MeasurementResultRows { get; } = [];
@@ -154,7 +151,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _whiteBalanceChecked;
 
     public bool IsOpen => _session.Camera is not null;
-    public bool IsStereoMicroscope => _preferences.MicroscopeType == MicroscopeDesignType.Stereo;
+    public bool IsStereoMicroscope => true;
     public bool IsRecording => _session.IsRecording;
     public bool CanChangeCamera => !IsRecording && !IsEdfCapturing && !IsEdfSaving;
     public bool CanChangeCameraOrientation => !IsRecording && !IsEdfCapturing && !IsEdfSaving;
@@ -193,7 +190,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get
         {
             CalibrationLookup lookup = GetCurrentCalibrationLookup();
-            if (_preferences.MicroscopeType == MicroscopeDesignType.Stereo && lookup.Scale is null)
+            if (lookup.Scale is null)
                 return $"Выполните калибровку по линейке с делениями 1 мм для зума {CurrentObjectiveMagnification}× и фронтальной линзы {CurrentFrontLensMagnification:0.##}×.";
             if (lookup.Scale is not null && ToUniformScale(lookup.Scale) <= 0)
                 return "Калибровка содержит разные масштабы X/Y; измерения сейчас требуют одинакового масштаба по обеим осям.";
@@ -267,14 +264,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else if (!supported.Contains(resolution))
             return new CalibrationLookup(null, null, CalibrationValidityStatus.UnsupportedResolution);
 
-        var calibrationMode = _preferences.MicroscopeType == MicroscopeDesignType.Stereo
-            ? CalibrationMicroscopeMode.Stereo
-            : CalibrationMicroscopeMode.Revolver;
-        double frontLens = calibrationMode == CalibrationMicroscopeMode.Stereo
-            ? CurrentFrontLensMagnification
-            : 1.0;
         var context = new OpticalSystemContext(cameraId, objective, _preferences.CMountMagnification,
-            supported, calibrationMode, frontLens);
+            supported, CurrentFrontLensMagnification);
         var validation = _calibrationService.Validate(context, resolution);
         CalibrationScale? scale = validation.IsValid
             ? _calibrationService.GetScaleForCurrentMode(context, resolution)
@@ -408,13 +399,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void RefreshPreviewMagnifications()
     {
         PreviewMagnifications.Clear();
-        IEnumerable<int> available = _preferences.MicroscopeType == MicroscopeDesignType.Revolver
-            ? Objectives.Select(objective => objective.Magnification)
-            : _preferences.StereoMagnifications;
+        IEnumerable<int> available = _preferences.StereoMagnifications;
         foreach (int value in available.Distinct().Order()) PreviewMagnifications.Add(value);
         if (PreviewMagnifications.Count > 0 && !PreviewMagnifications.Contains(CurrentObjectiveMagnification))
             CurrentObjectiveMagnification = PreviewMagnifications[0];
-        OnPropertyChanged(nameof(IsStereoMicroscope));
     }
 
     private void NotifyState()

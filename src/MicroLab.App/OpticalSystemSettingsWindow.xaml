@@ -4,9 +4,6 @@
         Title="Оптическая система" Width="900" Height="760"
         MinWidth="780" MinHeight="650" ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner">
-    <Window.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
-    </Window.Resources>
     <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -44,44 +41,9 @@
                        VerticalAlignment="Center" Margin="10,0,0,0"/>
         </Grid>
 
-        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,4,0,12">
-            <TextBlock Text="Тип микроскопа:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0"/>
-            <RadioButton Content="Револьверный микроскоп" GroupName="MicroscopeDesign"
-                         IsChecked="{Binding IsRevolverMicroscope, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,20,0"/>
-            <RadioButton Content="Стереомикроскоп" GroupName="MicroscopeDesign"
-                         IsChecked="{Binding IsStereoMicroscope, Mode=TwoWay}" VerticalAlignment="Center"/>
-        </StackPanel>
+        <TextBlock Grid.Row="4" Text="Стереомикроскоп" FontWeight="SemiBold" Margin="0,8,0,4"/>
 
-        <GroupBox Grid.Row="5" Header="Объективы револьверного микроскопа" Padding="8"
-                  Visibility="{Binding IsRevolverMicroscope, Converter={StaticResource BoolToVis}}">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <DataGrid x:Name="ObjectivesGrid" ItemsSource="{Binding Objectives}"
-                          AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-                          SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column"
-                          GridLinesVisibility="Horizontal">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="Увеличение, ×" Binding="{Binding Magnification, UpdateSourceTrigger=LostFocus}"
-                                            Width="1.2*"/>
-                        <DataGridTextColumn Header="NA, необязательно" Binding="{Binding NumericalAperture, UpdateSourceTrigger=LostFocus, TargetNullValue=''}"
-                                            Width="1.2*"/>
-                        <DataGridTextColumn Header="WD, мм, необязательно" Binding="{Binding WorkingDistanceMm, UpdateSourceTrigger=LostFocus, TargetNullValue=''}"
-                                            Width="1.5*"/>
-                    </DataGrid.Columns>
-                </DataGrid>
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button Content="Добавить объектив" Click="AddObjective_Click" Padding="10,5"
-                            Margin="0,0,8,0"/>
-                    <Button Content="Удалить выбранный" Click="RemoveObjective_Click" Padding="10,5"/>
-                </StackPanel>
-            </Grid>
-        </GroupBox>
-
-        <GroupBox Grid.Row="5" Header="Параметры стереомикроскопа" Padding="8"
-                  Visibility="{Binding IsStereoMicroscope, Converter={StaticResource BoolToVis}}">
+        <GroupBox Grid.Row="5" Header="Параметры стереомикроскопа" Padding="8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>

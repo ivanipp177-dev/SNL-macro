@@ -11,8 +11,8 @@ using WpfPixelFormats = System.Windows.Media.PixelFormats;
 namespace MicroLab.Wpf;
 
 /// <summary>
-/// Показывает кадры камеры в WPF. Подписывается на <see cref="ICamera.FrameArrived"/>
-/// (поток камеры) и перерисовывает <see cref="Source"/> в UI-потоке не чаще, чем успевает UI.
+/// Показывает кадры камеры в WPF. Предпросмотр ограничивает частоту для крупных кадров,
+/// а тяжёлая цветокоррекция выполняется вне UI-потока.
 /// </summary>
 public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
 {
@@ -21,7 +21,9 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     private WriteableBitmap? _bitmap;
     private ColorAdjustment _colorAdjustment = ColorAdjustment.Neutral;
     private long _lastColorRenderTick;
+    private long _lastPreviewDispatchTick;
     private int _pending;
+    private int _colorWorkPending;
 
     public FramePresenter(Dispatcher? dispatcher = null)
     {
@@ -41,7 +43,7 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     {
         if (_colorAdjustment == adjustment) return;
         _colorAdjustment = adjustment;
-        if (_camera is not null) Render();
+        if (_camera is not null) QueueRender();
     }
 
     public void Attach(ICamera? camera)
@@ -61,52 +63,139 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
 
     private void OnFrame(object? sender, EventArgs e)
     {
-        // если предыдущая отрисовка ещё не выполнена — не ставим новую в очередь
-        if (Interlocked.Exchange(ref _pending, 1) == 1) return;
-        _dispatcher.BeginInvoke(DispatcherPriority.Render, Render);
+        long now = Environment.TickCount64;
+        long intervalMs = GetPreviewIntervalMs(_camera?.CurrentResolution?.Area ?? 0);
+        long previousDispatch = Interlocked.Read(ref _lastPreviewDispatchTick);
+        if (intervalMs > 0 && now - previousDispatch < intervalMs) return;
+        Interlocked.Exchange(ref _lastPreviewDispatchTick, now);
+        QueueRender();
     }
+
+    private void QueueRender()
+    {
+        // Keep at most one pending dispatcher callback. Background priority prevents a stream
+        // of preview updates from starving keyboard/mouse input and other UI work.
+        if (Interlocked.Exchange(ref _pending, 1) == 1) return;
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, Render);
+    }
+
+    private static long GetPreviewIntervalMs(long pixelCount) => pixelCount switch
+    {
+        > 8_000_000 => 250,
+        > 4_000_000 => 125,
+        > 2_000_000 => 60,
+        _ => 0,
+    };
 
     private void Render()
     {
         Interlocked.Exchange(ref _pending, 0);
-        using var lease = _camera?.AcquireLatestFrame();
+        ICamera? camera = _camera;
+        FrameLease? lease = camera?.AcquireLatestFrame();
         if (lease is null) return;
-        var f = lease.Frame;
-        if (!_colorAdjustment.IsNeutral)
+
+        Frame frame = lease.Frame;
+        if (!ReferenceEquals(camera, _camera))
         {
-            long pixelCount = (long)f.Width * f.Height;
-            long intervalMs = pixelCount switch
-            {
-                <= 2_000_000 => 60,
-                <= 4_000_000 => 120,
-                _ => 250,
-            };
-            long now = Environment.TickCount64;
-            if (now - _lastColorRenderTick < intervalMs) return;
-            _lastColorRenderTick = now;
+            lease.Dispose();
+            return;
         }
-        var fmt = f.Format switch
+
+        ColorAdjustment adjustment = _colorAdjustment;
+        if (adjustment.IsNeutral)
+        {
+            try
+            {
+                WriteFrame(frame, frame.Data);
+            }
+            finally
+            {
+                lease.Dispose();
+            }
+            return;
+        }
+
+        long pixelCount = (long)frame.Width * frame.Height;
+        long intervalMs = Math.Max(GetPreviewIntervalMs(pixelCount), pixelCount switch
+        {
+            <= 2_000_000 => 60,
+            <= 4_000_000 => 120,
+            _ => 250,
+        });
+        long now = Environment.TickCount64;
+        if (now - _lastColorRenderTick < intervalMs ||
+            Interlocked.CompareExchange(ref _colorWorkPending, 1, 0) != 0)
+        {
+            lease.Dispose();
+            return;
+        }
+        _lastColorRenderTick = now;
+
+        FrameBufferPool.FrameBufferLease adjustedData;
+        try
+        {
+            adjustedData = FrameBufferPool.Shared.Rent(checked(frame.Stride * frame.Height));
+        }
+        catch
+        {
+            lease.Dispose();
+            Interlocked.Exchange(ref _colorWorkPending, 0);
+            throw;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                ColorAdjustmentProcessor.Transform(frame.Data, adjustedData.Buffer, frame.Width, frame.Height,
+                    frame.Stride, frame.Format, adjustment);
+                DispatcherOperation operation = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    bool staleAdjustment = false;
+                    try
+                    {
+                        staleAdjustment = ReferenceEquals(camera, _camera) && adjustment != _colorAdjustment;
+                        if (!staleAdjustment && ReferenceEquals(camera, _camera) && frame.Sequence > ShownSequence)
+                            WriteFrame(frame, adjustedData.Buffer);
+                    }
+                    finally
+                    {
+                        adjustedData.Dispose();
+                        lease.Dispose();
+                        Interlocked.Exchange(ref _colorWorkPending, 0);
+                        if (staleAdjustment) QueueRender();
+                    }
+                }));
+                if (operation.Status == DispatcherOperationStatus.Aborted)
+                {
+                    adjustedData.Dispose();
+                    lease.Dispose();
+                    Interlocked.Exchange(ref _colorWorkPending, 0);
+                }
+            }
+            catch
+            {
+                adjustedData.Dispose();
+                lease.Dispose();
+                Interlocked.Exchange(ref _colorWorkPending, 0);
+            }
+        });
+    }
+
+    private void WriteFrame(Frame frame, byte[] pixels)
+    {
+        var format = frame.Format switch
         {
             Core.PixelFormat.Bgr32 => WpfPixelFormats.Bgr32,
             Core.PixelFormat.Bgr24 => WpfPixelFormats.Bgr24,
             Core.PixelFormat.Gray8 => WpfPixelFormats.Gray8,
             _ => WpfPixelFormats.Bgr32,
         };
-        bool recreate = _bitmap is null || _bitmap.PixelWidth != f.Width || _bitmap.PixelHeight != f.Height || _bitmap.Format != fmt;
-        if (recreate) _bitmap = new WriteableBitmap(f.Width, f.Height, 96, 96, fmt, null);
-        if (_colorAdjustment.IsNeutral)
-        {
-            _bitmap!.WritePixels(new Int32Rect(0, 0, f.Width, f.Height), f.Data, f.Stride, 0);
-        }
-        else
-        {
-            int dataLength = checked(f.Stride * f.Height);
-            using var adjustedData = FrameBufferPool.Shared.Rent(dataLength);
-            ColorAdjustmentProcessor.Transform(f.Data, adjustedData.Buffer, f.Width, f.Height, f.Stride,
-                f.Format, _colorAdjustment);
-            _bitmap!.WritePixels(new Int32Rect(0, 0, f.Width, f.Height), adjustedData.Buffer, f.Stride, 0);
-        }
-        ShownSequence = f.Sequence;
+        bool recreate = _bitmap is null || _bitmap.PixelWidth != frame.Width ||
+                        _bitmap.PixelHeight != frame.Height || _bitmap.Format != format;
+        if (recreate) _bitmap = new WriteableBitmap(frame.Width, frame.Height, 96, 96, format, null);
+        _bitmap!.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height), pixels, frame.Stride, 0);
+        ShownSequence = frame.Sequence;
         if (recreate) OnPropertyChanged(nameof(Source));
     }
 

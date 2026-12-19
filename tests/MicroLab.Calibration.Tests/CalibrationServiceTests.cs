@@ -10,9 +10,9 @@ public sealed class CalibrationServiceTests
     private static readonly CalibrationResolution FullHd = new(3840, 2160);
 
     private static OpticalSystemContext CreateContext(CalibrationResolution? extraSupported = null,
-        string cameraId = "camera-1", int objective = 20, double? adapter = 0.50) =>
+        string cameraId = "camera-1", int objective = 20, double? adapter = 0.50, double frontLens = 1.0) =>
         new(cameraId, objective, adapter,
-            extraSupported is { } extra ? new[] { Hd, extra } : new[] { Hd });
+            extraSupported is { } extra ? new[] { Hd, extra } : new[] { Hd }, frontLens);
 
     private static CalibrationRecord CreateRecord(CalibrationResolution resolution,
         string cameraId = "camera-1", int objective = 20,
@@ -63,16 +63,26 @@ public sealed class CalibrationServiceTests
             service.Validate(CreateContext(), FullHd).Status);
     }
 
-    [Theory]
-    [InlineData("camera-2", 20)]
-    [InlineData("camera-1", 40)]
-    public void RejectsCalibrationFromDifferentCameraOrObjective(string cameraId, int objective)
+    [Fact]
+    public void RejectsCalibrationFromDifferentCamera()
     {
         var service = new CalibrationService([CreateRecord(Hd)]);
-        var context = CreateContext(cameraId: cameraId, objective: objective);
+        var context = CreateContext(cameraId: "camera-2", objective: 20);
 
         Assert.False(service.IsCalibrationValid(context, Hd));
         Assert.Null(service.GetScaleForCurrentMode(context, Hd));
+    }
+
+    [Fact]
+    public void AllowsObjectiveExtrapolationForSameCamera()
+    {
+        var service = new CalibrationService([CreateRecord(Hd, objective: 20)]);
+        var context = CreateContext(cameraId: "camera-1", objective: 40);
+
+        Assert.True(service.IsCalibrationValid(context, Hd));
+        Assert.NotNull(service.GetScaleForCurrentMode(context, Hd));
+        Assert.Equal(CalibrationValidityStatus.AssumedResolutionRescaling,
+            service.Validate(context, Hd).Status);
     }
 
     [Fact]
@@ -115,19 +125,14 @@ public sealed class CalibrationServiceTests
     }
 
     [Fact]
-    public void StereoCalibrationIsIsolatedAndExtrapolatedAcrossZoomAndFrontLens()
+    public void CalibrationExtrapolatesAcrossZoomAndFrontLens()
     {
-        var savedKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height,
-            CalibrationMicroscopeMode.Stereo, 0.75);
+        var savedKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height, 0.75);
         var service = new CalibrationService([
             new CalibrationRecord(savedKey, 5.0, 5.0, DateTimeOffset.UtcNow),
-            CreateRecord(Hd, x: 0.01, y: 0.01),
         ]);
-        var zoomFour = new OpticalSystemContext("camera-1", 4, null, [Hd],
-            CalibrationMicroscopeMode.Stereo, 0.75);
-        var otherFrontLens = new OpticalSystemContext("camera-1", 4, null, [Hd],
-            CalibrationMicroscopeMode.Stereo, 1.0);
-        var revolver = CreateContext();
+        var zoomFour = new OpticalSystemContext("camera-1", 4, null, [Hd], 0.75);
+        var otherFrontLens = new OpticalSystemContext("camera-1", 4, null, [Hd], 1.0);
 
         CalibrationScale? extrapolated = service.GetScaleForCurrentMode(zoomFour, Hd);
 
@@ -139,23 +144,17 @@ public sealed class CalibrationServiceTests
         CalibrationScale? lensExtrapolated = service.GetScaleForCurrentMode(otherFrontLens, Hd);
         Assert.NotNull(lensExtrapolated);
         Assert.Equal(1.875, lensExtrapolated.MicrometersPerPixelX);
-        var zoomFour4k = new OpticalSystemContext("camera-1", 4, null, [Hd, FullHd],
-            CalibrationMicroscopeMode.Stereo, 1.0);
+        var zoomFour4k = new OpticalSystemContext("camera-1", 4, null, [Hd, FullHd], 1.0);
         Assert.Equal(0.9375, service.GetScaleForCurrentMode(zoomFour4k, FullHd)?.MicrometersPerPixelX);
-        Assert.Equal(0.01, service.GetScaleForCurrentMode(revolver, Hd)?.MicrometersPerPixelX);
     }
 
     [Fact]
-    public void StereoAndRevolverCalibrationKeysNeverCollide()
+    public void CalibrationKeysDistinguishFrontLensMagnification()
     {
-        var revolverKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height);
-        var stereoKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height,
-            CalibrationMicroscopeMode.Stereo, 1.0);
-        var differentLens = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height,
-            CalibrationMicroscopeMode.Stereo, 2.0);
+        var oneX = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height, 1.0);
+        var twoX = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height, 2.0);
 
-        Assert.NotEqual(revolverKey, stereoKey);
-        Assert.NotEqual(stereoKey, differentLens);
+        Assert.NotEqual(oneX, twoX);
     }
 
     [Fact]

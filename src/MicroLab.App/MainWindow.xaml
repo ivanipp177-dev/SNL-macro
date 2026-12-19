@@ -51,14 +51,6 @@
                 <TextBlock Text="{Binding Header}" VerticalAlignment="Center"/>
             </DockPanel>
         </DataTemplate>
-        <Style x:Key="KohlerDiagramStyle" TargetType="{x:Type local:KohlerIlluminationDiagram}">
-            <Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding Step.IllustrationKey}" Value="kohler-brightfield">
-                    <Setter Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
         <Style x:Key="FieldDiaphragmAlignmentImageStyle" TargetType="Image">
             <Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers>
@@ -96,7 +88,6 @@
                     <TextBlock Text="{Binding MethodName}" Foreground="#FF367FB5" FontSize="13" FontWeight="SemiBold"/>
                     <TextBlock Text="{Binding Step.Title}" FontSize="24" FontWeight="SemiBold" Margin="0,4,0,8" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding Step.Summary}" FontSize="15" Foreground="#FF46525E" TextWrapping="Wrap" Margin="0,0,0,14"/>
-                    <local:KohlerIlluminationDiagram Margin="0,0,0,16" Style="{StaticResource KohlerDiagramStyle}"/>
                     <Image Source="pack://application:,,,/MicroLab;component/Assets/field-diaphragm-alignment.png"
                            Style="{StaticResource FieldDiaphragmAlignmentImageStyle}"
                            Stretch="Uniform" MaxWidth="720" MaxHeight="250" HorizontalAlignment="Center"
@@ -261,7 +252,7 @@
             <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="#5C4400"/>
         </Border>
 
-        <Border DockPanel.Dock="Left" Width="300" BorderBrush="#FFD0D0D0" BorderThickness="0,0,1,0">
+        <Border DockPanel.Dock="Left" Width="350" BorderBrush="#FFD0D0D0" BorderThickness="0,0,1,0">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -289,8 +280,7 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8"
-                                    Visibility="{Binding IsStereoMicroscope, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
                             <TextBlock Text="Фронтальная линза:" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <ComboBox ItemsSource="{Binding FrontLensMagnifications}"
                                       SelectedItem="{Binding CurrentFrontLensMagnification, Mode=TwoWay}"
@@ -379,34 +369,42 @@
                         <Expander Header="Камера" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
                                   IsExpanded="True" Margin="0,0,0,6">
                             <StackPanel Margin="8,4,8,8">
-                                <TextBlock Text="Камера"/>
-                                <ComboBox ItemsSource="{Binding Cameras}" SelectedItem="{Binding SelectedCamera}"
-                                          IsEnabled="{Binding CanChangeCamera}"/>
-                                <TextBlock Text="Разрешение" Margin="0,6,0,2"/>
-                                <ComboBox ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}"
-                                          IsEnabled="{Binding CanChangeResolution}"/>
-                            </StackPanel>
-                        </Expander>
-
-                        <Expander Header="Изображение" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
-                                  IsExpanded="False" Margin="0,0,0,6">
-                            <StackPanel Margin="8,4,8,8" IsEnabled="{Binding IsOpen}">
-                                <CheckBox Content="Автоэкспозиция" IsChecked="{Binding AutoExposure}"/>
-                                <TextBlock Margin="0,6,0,0">
-                                    <Run Text="Экспозиция, мс: "/><Run Text="{Binding ExposureDisplayText, Mode=OneWay}"/>
-                                </TextBlock>
-                                <Slider Minimum="0" Maximum="100" Value="{Binding ExposureSliderValue}"
-                                        IsEnabled="{Binding AutoExposure, Converter={x:Static local:InvertBool.Instance}}"/>
-                                <StackPanel Visibility="{Binding GainSupported, Converter={StaticResource BoolToVis}}">
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="92"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Камера" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                                    <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding Cameras}"
+                                              SelectedItem="{Binding SelectedCamera}" Margin="0,0,0,6"
+                                              IsEnabled="{Binding CanChangeCamera}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Разрешение" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Resolutions}"
+                                              SelectedItem="{Binding SelectedResolution}"
+                                              IsEnabled="{Binding CanChangeResolution}"/>
+                                </Grid>
+                                <StackPanel IsEnabled="{Binding IsOpen}">
+                                    <CheckBox Content="Автоэкспозиция" IsChecked="{Binding AutoExposure}"/>
                                     <TextBlock Margin="0,6,0,0">
-                                        <Run Text="Усиление, %: "/><Run Text="{Binding Gain, StringFormat=0, Mode=OneWay}"/>
+                                        <Run Text="Экспозиция, мс: "/><Run Text="{Binding ExposureDisplayText, Mode=OneWay}"/>
                                     </TextBlock>
-                                    <Slider Minimum="{Binding GainMin}" Maximum="{Binding GainMax}" Value="{Binding Gain}"
+                                    <Slider Minimum="0" Maximum="100" Value="{Binding ExposureSliderValue}"
                                             IsEnabled="{Binding AutoExposure, Converter={x:Static local:InvertBool.Instance}}"/>
+                                    <StackPanel Visibility="{Binding GainSupported, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Margin="0,6,0,0">
+                                            <Run Text="Усиление, %: "/><Run Text="{Binding Gain, StringFormat=0, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <Slider Minimum="{Binding GainMin}" Maximum="{Binding GainMax}" Value="{Binding Gain}"
+                                                IsEnabled="{Binding AutoExposure, Converter={x:Static local:InvertBool.Instance}}"/>
+                                    </StackPanel>
+                                    <CheckBox Content="Баланс белого" IsChecked="{Binding WhiteBalanceChecked}"
+                                              IsEnabled="{Binding WhiteBalanceSupported}" Margin="0,6,0,0"
+                                              ToolTip="Флажок запускает однократную настройку баланса белого. Снимите его и установите снова для повторной настройки."/>
                                 </StackPanel>
-                                <CheckBox Content="Баланс белого" IsChecked="{Binding WhiteBalanceChecked}"
-                                          IsEnabled="{Binding WhiteBalanceSupported}" Margin="0,6,0,0"
-                                          ToolTip="Флажок запускает однократную настройку баланса белого. Снимите его и установите снова для повторной настройки."/>
                             </StackPanel>
                         </Expander>
 

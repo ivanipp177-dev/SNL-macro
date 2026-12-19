@@ -86,7 +86,6 @@ public partial class App : Application
         services.AddSingleton(_accessControl!);
         services.AddSingleton(identity);
         services.AddSingleton<IHardwareActionAdapter, ManualHardwareActionAdapter>();
-        services.AddSingleton<IMicroscopeMethod, KohlerIlluminationMethod>();
         services.AddSingleton<IMethodCatalog, MethodCatalog>();
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();

@@ -63,15 +63,15 @@ public sealed partial class MainViewModel
     public IReadOnlyList<CalibrationRecordModel> GetCalibrationRecords()
     {
         EnsureAdminCalibrationAccess();
-        return _preferences.Calibrations.ToArray();
+        return CalibrationStore.Load();
     }
 
     public void SaveCalibrationRecords(IEnumerable<CalibrationRecordModel> records)
     {
         EnsureAdminCalibrationAccess();
-        _preferences.Calibrations = records.ToList();
-        _calibrationService.ReplaceRecords(_preferences.Calibrations);
-        _preferences.Save();
+        List<CalibrationRecordModel> sharedRecords = records.ToList();
+        CalibrationStore.Save(sharedRecords);
+        _calibrationService.ReplaceRecords(sharedRecords);
         NotifyCalibrationState();
     }
 
@@ -81,25 +81,12 @@ public sealed partial class MainViewModel
     }
 
     public OpticalSystemSettingsDraft CreateOpticalSystemSettingsDraft() => new(
-        Cameras.ToArray(), SelectedCamera, Objectives, _preferences.CMountMagnification, IsRecording,
-        _preferences.MicroscopeType, _preferences.StereoMagnifications,
+        Cameras.ToArray(), SelectedCamera, _preferences.CMountMagnification, IsRecording,
+        _preferences.StereoMagnifications,
         _preferences.FrontLensMagnifications, _preferences.SelectedFrontLensMagnification);
 
     public void ApplyOpticalSystemSettings(OpticalSystemSettingsDraft draft)
     {
-        if (draft.MicroscopeType == MicroscopeDesignType.Revolver)
-        {
-            if (draft.Objectives.Count == 0)
-                throw new InvalidOperationException("Добавьте хотя бы один объектив.");
-            if (draft.Objectives.Any(objective => objective.Magnification <= 0 ||
-                (objective.NumericalAperture is { } na && (!double.IsFinite(na) || na <= 0)) ||
-                (objective.WorkingDistanceMm is { } wd && (!double.IsFinite(wd) || wd <= 0))))
-                throw new InvalidOperationException("Увеличение должно быть положительным; NA и WD должны быть положительными или пустыми.");
-            if (draft.Objectives.Select(objective => objective.Magnification).Distinct().Count() != draft.Objectives.Count)
-                throw new InvalidOperationException("Увеличения объективов должны быть уникальны.");
-        }
-        else
-        {
             if (draft.StereoMagnifications.Count == 0)
                 throw new InvalidOperationException("Добавьте хотя бы одно увеличение для стереомикроскопа.");
             if (draft.StereoMagnifications.Any(item => !double.IsFinite(item.Value) || item.Value <= 0 ||
@@ -115,7 +102,6 @@ public sealed partial class MainViewModel
                 throw new InvalidOperationException("Значения фронтальной линзы должны быть уникальны.");
             if (!draft.FrontLensMagnifications.Any(item => Math.Abs(item.Value - draft.SelectedFrontLensMagnification) < 1e-9))
                 throw new InvalidOperationException("Выберите фронтальную линзу из списка.");
-        }
         if (draft.CMountMagnification is { } cMount &&
             (!double.IsFinite(cMount) || cMount < 0.30 || cMount > 2.50))
             throw new InvalidOperationException("Увеличение C-mount должно быть в диапазоне 0,30–2,50× или оставаться пустым.");
@@ -124,21 +110,14 @@ public sealed partial class MainViewModel
         if (draft.SelectedCamera is { } selected && !Cameras.Any(camera => SameCamera(camera, selected)))
             throw new InvalidOperationException("Выбранная камера больше не обнаружена. Обновите список камер.");
 
-        List<ObjectiveProfile> profiles = draft.Objectives
-            .OrderBy(objective => objective.Magnification)
-            .Select(objective => objective.Clone()).ToList();
         List<int> stereoMagnifications = draft.StereoMagnifications
             .Select(item => (int)Math.Round(item.Value)).Distinct().Order().ToList();
         List<double> frontLensMagnifications = draft.FrontLensMagnifications
             .Select(item => item.Value).Distinct().Order().ToList();
 
-        _preferences.Objectives = profiles.Select(objective => objective.Clone()).ToList();
         _preferences.StereoMagnifications = stereoMagnifications;
         _preferences.FrontLensMagnifications = frontLensMagnifications;
-        _preferences.MicroscopeType = draft.MicroscopeType;
         _preferences.CMountMagnification = draft.CMountMagnification;
-        Objectives.Clear();
-        foreach (ObjectiveProfile objective in profiles) Objectives.Add(objective);
         FrontLensMagnifications.Clear();
         foreach (double value in frontLensMagnifications) FrontLensMagnifications.Add(value);
         RefreshPreviewMagnifications();

@@ -30,24 +30,6 @@ public partial class OpticalSystemSettingsWindow : Window
         UpdateCameraDetails();
     }
 
-    private void AddObjective_Click(object sender, RoutedEventArgs e)
-    {
-        int magnification = 4;
-        while (Settings.Objectives.Any(objective => objective.Magnification == magnification))
-            magnification++;
-        var objective = new ObjectiveProfile { Magnification = magnification };
-        Settings.Objectives.Add(objective);
-        ObjectivesGrid.SelectedItem = objective;
-        ObjectivesGrid.ScrollIntoView(objective);
-        ObjectivesGrid.BeginEdit();
-    }
-
-    private void RemoveObjective_Click(object sender, RoutedEventArgs e)
-    {
-        if (ObjectivesGrid.SelectedItem is ObjectiveProfile objective)
-            Settings.Objectives.Remove(objective);
-    }
-
     private void AddStereoMagnification_Click(object sender, RoutedEventArgs e)
     {
         int value = 1;
@@ -91,8 +73,6 @@ public partial class OpticalSystemSettingsWindow : Window
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        ObjectivesGrid.CommitEdit(DataGridEditingUnit.Cell, true);
-        ObjectivesGrid.CommitEdit(DataGridEditingUnit.Row, true);
         StereoMagnificationsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
         StereoMagnificationsGrid.CommitEdit(DataGridEditingUnit.Row, true);
         FrontLensMagnificationsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
@@ -110,18 +90,6 @@ public partial class OpticalSystemSettingsWindow : Window
 
     private string? ValidateSettings()
     {
-        if (Settings.MicroscopeType == MicroscopeDesignType.Revolver)
-        {
-            if (Settings.Objectives.Count == 0)
-                return "Добавьте хотя бы один объектив.";
-            if (Settings.Objectives.Any(objective => objective.Magnification <= 0 ||
-                (objective.NumericalAperture is { } na && (!double.IsFinite(na) || na <= 0)) ||
-                (objective.WorkingDistanceMm is { } wd && (!double.IsFinite(wd) || wd <= 0))))
-                return "Увеличение должно быть положительным; NA и WD должны быть положительными или пустыми.";
-            if (Settings.Objectives.Select(objective => objective.Magnification).Distinct().Count() != Settings.Objectives.Count)
-                return "Увеличения объективов должны быть уникальны.";
-        }
-        else
         {
             if (Settings.StereoMagnifications.Count == 0)
                 return "Добавьте хотя бы одно значение увеличения зума.";

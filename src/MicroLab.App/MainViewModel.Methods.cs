@@ -25,7 +25,6 @@ public sealed partial class MainViewModel
     public ObservableCollection<MethodChecklistItem> MethodChecklist { get; } = [];
     public ObservableCollection<SessionEvent> SessionEvents { get; } = [];
     public IReadOnlyList<IMicroscopeMethod> Methods => _methodCatalog.Methods
-        .Where(IsMethodCompatibleWithCurrentOptics)
         .Where(method => _identity.IsAdmin || _identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase))
         .ToArray();
     public bool IsAdmin => _identity.IsAdmin;
@@ -180,14 +179,11 @@ public sealed partial class MainViewModel
         _preferencesOwnerId = ownerId;
         _environmentOwnerName = string.Equals(ownerId, _identity.Id, StringComparison.OrdinalIgnoreCase) ? null : ownerName;
         _preferences = AppPreferences.Load(ownerId);
-        _calibrationService.ReplaceRecords(_preferences.Calibrations);
         _session.Settings.SnapshotDirectory = _preferences.SessionDirectory;
         _session.Settings.SnapshotPrefix = _preferences.SnapshotPrefix;
         _session.Settings.OutputDirectory = _preferences.VideoDirectory;
         _session.Settings.VideoResolution = _preferences.VideoResolution;
         _session.Settings.PhotoResolution = _preferences.PhotoResolution;
-        Objectives.Clear();
-        foreach (var objective in _preferences.Objectives) Objectives.Add(objective.Clone());
         FrontLensMagnifications.Clear();
         foreach (double value in _preferences.FrontLensMagnifications) FrontLensMagnifications.Add(value);
         RefreshPreviewMagnifications();
@@ -217,8 +213,7 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanStartMethod))]
     private void StartMethod(IMicroscopeMethod? method)
     {
-        if (method is null || !IsMethodCompatibleWithCurrentOptics(method) ||
-            (!IsAdmin && !_identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase))) return;
+        if (method is null || (!IsAdmin && !_identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase))) return;
         if (!IsSessionActive)
             EnsureAutomaticSession(method.Name);
         if (!IsSessionActive) return;
@@ -245,11 +240,7 @@ public sealed partial class MainViewModel
         if (MethodChecklist.Count > 0) OpenMethodStep(MethodChecklist[0]);
     }
 
-    private bool IsMethodCompatibleWithCurrentOptics(IMicroscopeMethod method) =>
-        !(IsStereoMicroscope && string.Equals(method.Id, "demo.kohler-brightfield", StringComparison.OrdinalIgnoreCase));
-
     private bool CanStartMethod(IMicroscopeMethod? method) => method is not null &&
-        IsMethodCompatibleWithCurrentOptics(method) &&
         (IsAdmin || _identity.AllowedMethodIds.Contains(method.Id, StringComparer.OrdinalIgnoreCase));
 
     [RelayCommand]
@@ -276,14 +267,6 @@ public sealed partial class MainViewModel
     {
         if (e.PropertyName != nameof(MethodChecklistItem.IsCompleted) || sender is not MethodChecklistItem item || _methodRun is null)
             return;
-        if (item.IsCompleted && _methodRun.Method.Id == "demo.kohler-brightfield" &&
-            item.Step.Id == "objective-10x" && CurrentObjectiveMagnification != 10)
-        {
-            item.IsCompleted = false;
-            System.Windows.MessageBox.Show("Установите объектив 10х", "Методика по Кёлеру",
-                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
-            return;
-        }
         _methodRun.SetStepCompleted(item.Step.Id, item.IsCompleted);
     }
 

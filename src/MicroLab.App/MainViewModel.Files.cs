@@ -54,7 +54,7 @@ public sealed partial class MainViewModel
                 OnPropertyChanged(nameof(SelectedImageInfo));
         };
         if (metadata is { ObjectiveMagnification: > 0 } &&
-            Objectives.Any(item => item.Magnification == metadata.ObjectiveMagnification))
+            _preferences.StereoMagnifications.Contains(metadata.ObjectiveMagnification))
             CurrentObjectiveMagnification = metadata.ObjectiveMagnification;
         if (metadata is not null)
         {

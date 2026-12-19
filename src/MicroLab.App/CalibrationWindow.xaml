@@ -50,7 +50,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
-            <TextBlock x:Name="TargetMagnificationLabel" Text="Объектив" VerticalAlignment="Center" Margin="0,0,12,0"/>
+            <TextBlock x:Name="TargetMagnificationLabel" Text="Увеличение зума" VerticalAlignment="Center" Margin="0,0,12,0"/>
             <ComboBox x:Name="ObjectiveComboBox" Width="130" VerticalContentAlignment="Center">
                 <ComboBox.ItemTemplate>
                     <DataTemplate>
@@ -58,7 +58,7 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <StackPanel x:Name="FrontLensPanel" Orientation="Horizontal" Margin="22,0,0,0" Visibility="Collapsed">
+            <StackPanel x:Name="FrontLensPanel" Orientation="Horizontal" Margin="22,0,0,0" Visibility="Visible">
                 <TextBlock Text="Фронтальная линза" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <ComboBox x:Name="FrontLensComboBox" Width="110" VerticalContentAlignment="Center"
                           SelectionChanged="FrontLensComboBox_SelectionChanged">
@@ -73,7 +73,7 @@
 
         <StackPanel Grid.Row="1" Margin="0,0,0,12">
             <RadioButton x:Name="CurrentImageRadio" GroupName="ImageSource"
-                         Content="Текущее изображение микрометра" IsChecked="True" Margin="0,0,0,6"/>
+                         Content="Текущее изображение линейки с делениями 1 мм" IsChecked="True" Margin="0,0,0,6"/>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -92,10 +92,10 @@
         </StackPanel>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,12">
-            <RadioButton x:Name="SelectedObjectiveRadio" Content="Только для этого объектива" GroupName="CalibrationScope"
+            <RadioButton x:Name="SelectedObjectiveRadio" Content="Только для этого увеличения зума" GroupName="CalibrationScope"
                          IsChecked="True" Margin="0,0,24,0"/>
-            <RadioButton x:Name="AllObjectivesRadio" Content="Пересчитать для всех увеличений" GroupName="CalibrationScope"
-                         ToolTip="Для остальных объективов значения будут оценены пропорционально отношению кратностей."/>
+            <RadioButton x:Name="AllObjectivesRadio" Content="Пересчитать для всех увеличений зума" GroupName="CalibrationScope"
+                         ToolTip="Масштаб пересчитывается обратно пропорционально зуму и учитывает фронтальную линзу."/>
         </StackPanel>
 
         <Button x:Name="CalibrateButton" Grid.Row="3" Content="Калибровать" Click="Calibrate_Click" HorizontalAlignment="Right"

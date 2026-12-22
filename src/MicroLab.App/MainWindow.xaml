@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wpf="clr-namespace:MicroLab.Wpf;assembly=MicroLab.Wpf"
         xmlns:local="clr-namespace:MicroLab.App"
-        Title="SNL-macro — захват видео" Width="1400" Height="860"
+        Title="nView-macro — захват видео" Width="1400" Height="860"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
@@ -37,7 +37,7 @@
         </Style>
         <DataTemplate x:Key="PanelSectionHeaderTemplate">
             <Border Background="#FFE8F0FA" BorderBrush="#FFB8CBE2" BorderThickness="0,0,0,1"
-                    CornerRadius="3" Padding="8,5" HorizontalAlignment="Stretch">
+                    CornerRadius="4" Padding="8,5" HorizontalAlignment="Stretch">
                 <TextBlock Text="{Binding}" Foreground="#FF23466B" FontWeight="SemiBold"/>
             </Border>
         </DataTemplate>
@@ -68,19 +68,64 @@
             </Style.Triggers>
         </Style>
         <DataTemplate DataType="{x:Type local:LivePreviewTab}">
-            <wpf:CameraView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                            Presenter="{Binding DataContext.Presenter, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                            ViewportRect="{Binding ViewportRect, Mode=TwoWay}"
-                            Measurements="{Binding Measurements}"
-                            ActiveMeasurementTool="{Binding DataContext.ActiveMeasurementTool, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                            SelectedMeasurementId="{Binding SelectedMeasurementId, Mode=TwoWay}"
-                            MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                            ScaleBarVisible="{Binding ScaleBarVisible, Mode=TwoWay}"
-                            ScaleBarSelected="{Binding ScaleBarSelected, Mode=TwoWay}"
-                            ScaleBarPosition="{Binding ScaleBarPosition, Mode=TwoWay}"
-                            SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                            MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                            ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
+            <Grid>
+                <wpf:CameraView HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                Presenter="{Binding DataContext.Presenter, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                ViewportRect="{Binding ViewportRect, Mode=TwoWay}"
+                                Measurements="{Binding Measurements}"
+                                ActiveMeasurementTool="{Binding DataContext.ActiveMeasurementTool, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                SelectedMeasurementId="{Binding SelectedMeasurementId, Mode=TwoWay}"
+                                MicrometersPerPixel="{Binding DataContext.CurrentMicrometersPerPixel, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                ScaleBarVisible="{Binding ScaleBarVisible, Mode=TwoWay}"
+                                ScaleBarSelected="{Binding ScaleBarSelected, Mode=TwoWay}"
+                                ScaleBarPosition="{Binding ScaleBarPosition, Mode=TwoWay}"
+                                SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                WhiteBalanceRoiVisible="{Binding DataContext.WhiteBalanceChecked, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
+                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
+                        Padding="10,7" Background="#D9000000" BorderBrush="#FF80D8A0"
+                        BorderThickness="1" CornerRadius="4" IsHitTestVisible="False"
+                        Visibility="{Binding DataContext.CameraTestOverlayVisible, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="ТЕСТ КАМЕРЫ" Foreground="#FF9DF0B8" FontWeight="Bold" Margin="0,0,0,3"/>
+                        <TextBlock Foreground="White" TextWrapping="Wrap">
+                            <Run Text="Камера: "/><Run Text="{Binding DataContext.SelectedCamera.Name, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock Foreground="White">
+                            <Run Text="Поток: "/><Run Text="{Binding DataContext.SelectedResolution, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock Foreground="White">
+                            <Run Text="Автоэкспозиция: "/><Run Text="{Binding DataContext.AutoExposure, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock Foreground="White">
+                            <Run Text="Экспозиция: "/><Run Text="{Binding DataContext.ExposureDisplayText, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock Foreground="White">
+                            <Run Text="Усиление: "/><Run Text="{Binding DataContext.Gain, StringFormat={}{0:0.##} %, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock Foreground="White" TextWrapping="Wrap">
+                            <Run Text="Авто-ББ поддерживается: "/><Run Text="{Binding DataContext.WhiteBalanceSupportText, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock Foreground="White" TextWrapping="Wrap">
+                            <Run Text="Последний запуск ББ: "/><Run Text="{Binding DataContext.WhiteBalanceRunStatus, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16"
+                        Padding="16,8" Background="#D9000000" CornerRadius="4"
+                        IsHitTestVisible="False"
+                        Visibility="{Binding DataContext.IsEdfHudVisible, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding DataContext.EdfHudText, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   Foreground="White" FontSize="{Binding DataContext.EdfHudFontSize, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"
+                                   FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <ProgressBar Height="8" Width="280" Margin="0,6,0,0" Maximum="100"
+                                     Value="{Binding DataContext.EdfCaptureProgress, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Mode=OneWay}"
+                                     Visibility="{Binding DataContext.IsEdfCapturing, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:MethodInstructionTab}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -106,7 +151,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Border Background="#FFEFF6E9" BorderBrush="#FFC9DDBF" BorderThickness="1" CornerRadius="5"
+                    <Border Background="#FFEFF6E9" BorderBrush="#FFC9DDBF" BorderThickness="1" CornerRadius="4"
                             Padding="10" Margin="0,10,0,12"
                             Visibility="{Binding Step.Caution, Converter={x:Static local:NotNullToVisibility.Instance}}">
                         <TextBlock Text="{Binding Step.Caution}" TextWrapping="Wrap" Foreground="#FF39552E"/>
@@ -117,6 +162,10 @@
                                Foreground="#FF65717D" FontStyle="Italic"/>
                 </StackPanel>
             </ScrollViewer>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type local:MarkdownReportTab}">
+            <FlowDocumentScrollViewer Document="{Binding Document}" IsToolBarVisible="False"
+                                      VerticalScrollBarVisibility="Auto" Background="White"/>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:SnapshotTab}">
             <DockPanel LastChildFill="True">
@@ -175,9 +224,8 @@
                 <TextBlock Text="{Binding SessionDisplayText}" MaxWidth="300" TextTrimming="CharacterEllipsis"/>
             </StatusBarItem>
             <Separator/>
-            <StatusBarItem Content="{Binding FrameInfo}"
-                           Visibility="{Binding IsSnapshotSelected, Converter={x:Static local:InvertBool.Instance}}"/>
-            <Separator Visibility="{Binding IsSnapshotSelected, Converter={x:Static local:InvertBool.Instance}}"/>
+            <StatusBarItem Content="{Binding FrameInfo}"/>
+            <Separator/>
             <StatusBarItem Content="{Binding RecordInfo}"
                            Visibility="{Binding IsSnapshotSelected, Converter={x:Static local:InvertBool.Instance}}"/>
             <Separator Visibility="{Binding IsSnapshotSelected, Converter={x:Static local:InvertBool.Instance}}"/>
@@ -198,11 +246,25 @@
         </StatusBar>
 
         <Menu DockPanel.Dock="Top">
-            <MenuItem Header="Вход" Click="SwitchUser_Click"/>
             <MenuItem Header="Файл">
-                <MenuItem Header="Открыть..." Click="OpenImage_Click"/>
+                <MenuItem Header="Открыть фото..." Click="OpenImage_Click"/>
+                <MenuItem Header="Открыть видео..." Click="OpenVideo_Click"/>
+                <MenuItem Header="Открыть отчёт..." Click="OpenReport_Click"/>
+                <Separator/>
                 <MenuItem Header="Сохранить" Click="Save_Click"/>
                 <MenuItem Header="Сохранить как..." Click="SaveAs_Click"/>
+                <Separator/>
+                <MenuItem Header="Недавние файлы" ItemsSource="{Binding RecentFiles}"
+                          IsEnabled="{Binding HasRecentFiles}">
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="{x:Type MenuItem}">
+                            <Setter Property="Header" Value="{Binding DisplayName}"/>
+                            <Setter Property="ToolTip" Value="{Binding FullPath}"/>
+                            <Setter Property="Command" Value="{Binding DataContext.OpenRecentFileCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
+                            <Setter Property="CommandParameter" Value="{Binding FullPath}"/>
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
                 <Separator/>
                 <MenuItem Header="Выход" Click="Exit_Click"/>
             </MenuItem>
@@ -232,7 +294,6 @@
                           IsEnabled="{Binding CanOpenEdfSettings}"
                           ToolTip="Сначала откройте камеру"
                           ToolTipService.ShowOnDisabled="True"/>
-                <MenuItem Header="Папка видеозаписей..." Click="SettingsFolders_Click"/>
                 <Separator/>
                 <MenuItem Header="Права доступа..." Click="AccessControl_Click"
                           Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"/>
@@ -245,6 +306,7 @@
             <MenuItem Header="Помощь">
                 <MenuItem Header="О программе..." Click="About_Click"/>
             </MenuItem>
+            <MenuItem Header="Вход" Click="SwitchUser_Click"/>
         </Menu>
 
         <Border DockPanel.Dock="Top" Background="#FFF4CE" Padding="8,4"
@@ -260,7 +322,8 @@
                 </Grid.RowDefinitions>
 
                 <GroupBox Grid.Row="0" Header="Предпросмотр"
-                          HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}" Margin="8,8,8,4">
+                          HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
+                          HorizontalContentAlignment="Stretch" Margin="8,8,8,4">
                     <StackPanel>
                         <ListBox ItemsSource="{Binding PreviewMagnifications}"
                                  SelectedItem="{Binding CurrentObjectiveMagnification, Mode=TwoWay}"
@@ -298,7 +361,7 @@
                                                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
                         </Border>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
-                            <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                 <StackPanel.Style>
                                     <Style TargetType="StackPanel">
                                         <Setter Property="Visibility" Value="Visible"/>
@@ -309,7 +372,6 @@
                                         </Style.Triggers>
                                     </Style>
                                 </StackPanel.Style>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                 <Button Command="{Binding SnapshotCommand}" MinWidth="86" Padding="7,5" Margin="0,0,6,0">
                                     <StackPanel Orientation="Horizontal">
                                         <Viewbox Width="19" Height="19" Margin="0,0,7,0">
@@ -340,20 +402,10 @@
                                         <TextBlock Text="Видео" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
-                                    <Button Command="{Binding ToggleEdfCaptureCommand}"
-                                            Content="{Binding EdfCaptureButtonText}"
-                                            ToolTip="{Binding EdfCaptureButtonToolTip}"
-                                            MinWidth="96" Padding="7,5" Margin="0,0,6,0"/>
-                                    <Button Command="{Binding PreprocessEdfCommand}"
-                                            Content="{Binding EdfPreprocessButtonText}"
-                                            ToolTip="Собрать стек ShineStacker. Исходный стек не изменяется. Отбор кадров выполняется только если включён флажок ниже."
-                                            MinWidth="124" Padding="7,5"/>
-                                </StackPanel>
-                                <CheckBox Content="Отбор кадров" IsChecked="{Binding ExcludeCoincidentEdfFrames}"
-                                          HorizontalAlignment="Center" Margin="0,4,0,0" FontSize="11"
-                                          ToolTip="Перед сборкой исключать кадры, совпадающие с уже отобранным. На контрастных объектах слияние быстрее. На полупрозрачных лучше выключить: отбор может оставить слишком мало кадров."/>
+                                <Button Command="{Binding ToggleEdfCaptureCommand}"
+                                        Content="{Binding EdfCaptureButtonText}"
+                                        ToolTip="{Binding EdfCaptureButtonToolTip}"
+                                        MinWidth="96" Padding="7,5"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
                                         Visibility="{Binding IsSnapshotSelected, Converter={StaticResource BoolToVis}}">
@@ -371,23 +423,23 @@
                             <StackPanel Margin="8,4,8,8">
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="92"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Камера" VerticalAlignment="Center" Margin="0,0,8,6"/>
-                                    <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding Cameras}"
-                                              SelectedItem="{Binding SelectedCamera}" Margin="0,0,0,6"
-                                              IsEnabled="{Binding CanChangeCamera}"/>
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Разрешение" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Resolutions}"
+                                    <TextBlock Grid.Column="0" Text="Фото" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding Resolutions}"
+                                              SelectedItem="{Binding SelectedPhotoResolution}"
+                                              IsEnabled="{Binding IsOpen}" Margin="0,0,10,0"
+                                              ToolTip="Разрешение для снимков"/>
+                                    <TextBlock Grid.Column="2" Text="Видео" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <ComboBox Grid.Column="3" ItemsSource="{Binding Resolutions}"
                                               SelectedItem="{Binding SelectedResolution}"
-                                              IsEnabled="{Binding CanChangeResolution}"/>
+                                              IsEnabled="{Binding CanChangeResolution}"
+                                              ToolTip="Разрешение видеопотока"/>
                                 </Grid>
-                                <StackPanel IsEnabled="{Binding IsOpen}">
+                                <StackPanel IsEnabled="{Binding CanChangeCameraControls}">
                                     <CheckBox Content="Автоэкспозиция" IsChecked="{Binding AutoExposure}"/>
                                     <TextBlock Margin="0,6,0,0">
                                         <Run Text="Экспозиция, мс: "/><Run Text="{Binding ExposureDisplayText, Mode=OneWay}"/>
@@ -404,6 +456,10 @@
                                     <CheckBox Content="Баланс белого" IsChecked="{Binding WhiteBalanceChecked}"
                                               IsEnabled="{Binding WhiteBalanceSupported}" Margin="0,6,0,0"
                                               ToolTip="Флажок запускает однократную настройку баланса белого. Снимите его и установите снова для повторной настройки."/>
+                                    <CheckBox Content="Контроль пересвета" IsChecked="{Binding OverexposureHighlightEnabled}"
+                                              Margin="0,5,0,0"
+                                              ToolTip="Красным подсвечиваются пиксели предпросмотра, у которых хотя бы один канал RGB выше 252. Снимки и видео не изменяются."/>
+
                                 </StackPanel>
                             </StackPanel>
                         </Expander>
@@ -464,25 +520,7 @@
                             </UniformGrid>
                         </Expander>
 
-                        <Expander Header="Запись" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
-                                  IsExpanded="False" Margin="0,0,0,6">
-                            <StackPanel Margin="8,4,8,8">
-                                <TextBlock Text="Кодек"/>
-                                <ComboBox ItemsSource="{Binding Codecs}" SelectedItem="{Binding SelectedCodec}"
-                                          IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
-                                <TextBlock Text="Частота записи, к/с (0 — как у камеры)" Margin="0,6,0,2"/>
-                                <TextBox Text="{Binding FpsText, UpdateSourceTrigger=PropertyChanged}"
-                                         IsEnabled="{Binding IsRecording, Converter={x:Static local:InvertBool.Instance}}"/>
-                                <TextBlock Text="Папка видеозаписей" Margin="0,6,0,2"/>
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="..." Click="BrowseFolder_Click" Margin="4,0,0,0" Padding="6,0"/>
-                                    <TextBox Text="{Binding OutputDirectory, UpdateSourceTrigger=PropertyChanged}"/>
-                                </DockPanel>
-                                <Button Content="Открыть папку" Command="{Binding OpenFolderCommand}" Margin="0,4,0,0"/>
-                                <TextBlock Text="{Binding RecordInfo}" Foreground="#C00000" TextWrapping="Wrap" Margin="0,4,0,0"
-                                           Visibility="{Binding IsRecording, Converter={StaticResource BoolToVis}}"/>
-                            </StackPanel>
-                        </Expander>
+
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
@@ -510,13 +548,26 @@
                     <TabControl SelectedIndex="{Binding RightPanelTabIndex, Mode=TwoWay}" BorderThickness="0">
                         <TabItem Header="Результаты">
                             <DockPanel LastChildFill="True">
-                                <DockPanel DockPanel.Dock="Top" Margin="10,8,10,6">
-                                    <Button DockPanel.Dock="Right" Content="Экспорт CSV" Click="ExportMeasurementResults_Click"
-                                            IsEnabled="{Binding HasMeasurementResults}" Padding="9,4"
-                                            ToolTip="Сохранить текущую таблицу измерений в CSV"/>
-                                    <TextBlock Text="Результаты измерений" VerticalAlignment="Center"
-                                               FontSize="15" FontWeight="SemiBold" Foreground="#FF23466B"/>
-                                </DockPanel>
+                                <StackPanel DockPanel.Dock="Top">
+                                    <Grid Margin="10,8,10,6">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Образец" VerticalAlignment="Top" Margin="0,5,8,0"/>
+                                        <TextBox Grid.Column="1" Text="{Binding SampleDescription, UpdateSourceTrigger=LostFocus}"
+                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" MaxHeight="90"
+                                                 VerticalScrollBarVisibility="Auto" IsEnabled="{Binding IsSnapshotSelected}"
+                                                 ToolTip="Описание образца сохраняется в метаданных выбранного изображения"/>
+                                    </Grid>
+                                    <DockPanel Margin="10,0,10,6">
+                                        <Button DockPanel.Dock="Right" Content="Экспорт CSV" Click="ExportMeasurementResults_Click"
+                                                IsEnabled="{Binding HasMeasurementResults}" Padding="9,4"
+                                                ToolTip="Сохранить текущую таблицу измерений в CSV"/>
+                                        <TextBlock Text="Результаты измерений" VerticalAlignment="Center"
+                                                   FontSize="15" FontWeight="SemiBold" Foreground="#FF23466B"/>
+                                    </DockPanel>
+                                </StackPanel>
+                                <Button DockPanel.Dock="Bottom" Content="Сгенерировать отчёт" Click="GenerateMeasurementReport_Click"
+                                        IsEnabled="{Binding CanGenerateMeasurementReport}" Margin="10,0,10,10" Padding="10,6"
+                                        ToolTip="Создать Markdown-отчёт рядом с выбранным изображением и открыть его во вкладке"/>
                                 <DataGrid ItemsSource="{Binding MeasurementResultRows}" AutoGenerateColumns="False"
                                           IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
                                           HeadersVisibility="Column" GridLinesVisibility="Horizontal"
@@ -560,7 +611,7 @@
                                         <ItemsControl ItemsSource="{Binding MethodChecklist}" Margin="8">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border BorderBrush="#FFE1E7ED" BorderThickness="1" CornerRadius="5"
+                                                    <Border BorderBrush="#FFE1E7ED" BorderThickness="1" CornerRadius="4"
                                                             Padding="8" Margin="0,0,0,7">
                                                         <Border.Style>
                                                             <Style TargetType="{x:Type Border}">
@@ -614,6 +665,49 @@
                                     </TextBlock>
                                 </Grid>
                             </DockPanel>
+                        </TabItem>
+                        <TabItem Header="Фильтр бликов">
+                            <StackPanel Margin="14">
+                                <TextBlock Text="Дихроматическая модель отражения" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="#FF23466B" Margin="0,0,0,8"/>
+                                <TextBlock Text="Подавляет избыточную нейтральную составляющую ярких участков в текущем предпросмотре или отображении выбранного снимка. Исходные кадры и файлы не меняются."
+                                           TextWrapping="Wrap" Foreground="#FF59636E" Margin="0,0,0,10"/>
+                                <TextBlock Text="{Binding SpecularSuppressionLabel}" FontWeight="SemiBold"/>
+                                <Slider Minimum="0" Maximum="0.8" SmallChange="0.02" LargeChange="0.1"
+                                        Value="{Binding SpecularSuppressionStrength, Mode=TwoWay}"
+                                        ToolTip="0 — выключено; увеличение силы вычитает большую долю избыточной общей RGB-составляющей."/>
+                                <TextBlock Text="Локальный базовый уровень и edge-aware сглаживание карты вычитания уменьшают кайму, не размывая само изображение. Обработка — приближение в linearized sRGB: камера передаёт BGR8, а не линейный RAW. Начните примерно с 0,15–0,25 и сравнивайте с оригиналом."
+                                           TextWrapping="Wrap" Foreground="#FF7A6A43" Margin="0,10,0,0"/>
+                            </StackPanel>
+                        </TabItem>
+                        <TabItem Header="EDF">
+                            <StackPanel Margin="14">
+                                <TextBlock Text="Обработка фокусного стека" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="#FF23466B" Margin="0,0,0,8"/>
+                                <TextBlock Text="Соберите стек ShineStacker из кадров EDF, захваченных с левой панели. Исходные кадры сохраняются отдельно и не изменяются."
+                                           TextWrapping="Wrap" Foreground="#FF59636E" Margin="0,0,0,12"/>
+                                <Button Command="{Binding PreprocessEdfCommand}"
+                                        Content="{Binding EdfPreprocessButtonText}"
+                                        ToolTip="Собрать стек ShineStacker. Исходный стек не изменяется."
+                                        HorizontalAlignment="Left" MinWidth="150" Padding="10,6"/>
+                                <CheckBox Content="Отбор кадров" IsChecked="{Binding ExcludeCoincidentEdfFrames}"
+                                          Margin="0,12,0,0"
+                                          ToolTip="Перед сборкой исключать кадры, совпадающие с уже отобранным. На контрастных объектах слияние быстрее. На полупрозрачных лучше выключить: отбор может оставить слишком мало кадров."/>
+                                <CheckBox Content="Наложить кривую смещения"
+                                          IsChecked="{Binding IsEdfDisplacementCurveVisible, Mode=TwoWay}"
+                                          Margin="0,8,0,0"
+                                          ToolTip="Если включено до запуска стекинга, к следующему результату добавятся точки центров кадров после выравнивания относительно центра опорного исходного кадра, соединённые в порядке кадров. Не выровненные кадры в линию не входят."/>
+                                <Separator Margin="0,14,0,10"/>
+                                <TextBlock Text="Очистка RAW-файлов EDF" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <RadioButton Content="В этой сессии" GroupName="EdfRawDeleteScope"
+                                             IsChecked="{Binding DeleteEdfAllSessions, Converter={x:Static local:InvertBool.Instance}, Mode=TwoWay}" Margin="0,2"/>
+                                <RadioButton Content="Во всех сессиях (текущая рабочая папка)" GroupName="EdfRawDeleteScope"
+                                             IsChecked="{Binding DeleteEdfAllSessions, Mode=TwoWay}" Margin="0,2"
+                                             ToolTip="Очищает EDF_Stacks в сессиях текущего пользователя внутри настроенной папки сеансов."/>
+                                <Button Command="{Binding DeleteEdfRawFilesCommand}" Content="Удалить временные файлы"
+                                        HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,6"
+                                        ToolTip="Удаляет только временные *.raw кадры EDF. Подтверждение будет запрошено перед удалением."/>
+                            </StackPanel>
                         </TabItem>
                     </TabControl>
                 </Border>

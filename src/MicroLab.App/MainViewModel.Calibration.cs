@@ -81,7 +81,7 @@ public sealed partial class MainViewModel
     }
 
     public OpticalSystemSettingsDraft CreateOpticalSystemSettingsDraft() => new(
-        Cameras.ToArray(), SelectedCamera, _preferences.CMountMagnification, IsRecording,
+        Cameras.ToArray(), SelectedCamera, _preferences.CMountMagnification, _preferences.MicroscopeModel, IsRecording,
         _preferences.StereoMagnifications,
         _preferences.FrontLensMagnifications, _preferences.SelectedFrontLensMagnification);
 
@@ -118,6 +118,7 @@ public sealed partial class MainViewModel
         _preferences.StereoMagnifications = stereoMagnifications;
         _preferences.FrontLensMagnifications = frontLensMagnifications;
         _preferences.CMountMagnification = draft.CMountMagnification;
+        _preferences.MicroscopeModel = draft.MicroscopeModel.Trim();
         FrontLensMagnifications.Clear();
         foreach (double value in frontLensMagnifications) FrontLensMagnifications.Add(value);
         RefreshPreviewMagnifications();
@@ -182,7 +183,7 @@ public sealed partial class MainViewModel
         _cameraOrientationBeforeSettings = SavedCameraOrientation();
         RememberCameraControlsForCancel();
         var (exposureMs, exposureMin, exposureMax, gain, gainMin, gainMax, gainSupported) = StartupControlSeed();
-        return new CameraSettingsDraft(
+        var draft = new CameraSettingsDraft(
             Cameras.ToArray(),
             SelectedCamera,
             IsOpen,
@@ -202,7 +203,12 @@ public sealed partial class MainViewModel
             _preferences.CameraRotate180,
             _preferences.CameraFlipHorizontal,
             _preferences.CameraFlipVertical,
-            CanChangeCameraOrientation);
+            CanChangeCameraOrientation,
+            Codecs,
+            SelectedCodec,
+            FpsText);
+        draft.TestCamera = CameraTestOverlayVisible;
+        return draft;
     }
 
     public void PreviewCameraOrientation(FrameOrientation orientation)
@@ -261,7 +267,22 @@ public sealed partial class MainViewModel
                 !selected.Resolutions.Contains(video) || !selected.Resolutions.Contains(photo))
                 throw new InvalidOperationException("Выберите поддерживаемые разрешения для видео и фото.");
         }
+        if (draft.SelectedCodec is null || !Codecs.Any(codec => codec.Codec == draft.SelectedCodec.Codec))
+            throw new InvalidOperationException("Выберите кодек видеозаписи.");
+        string fpsText = draft.RecordFpsText.Replace(',', '.').Trim();
+        if (!double.TryParse(fpsText, NumberStyles.Float, CultureInfo.InvariantCulture, out double recordFps) ||
+            !double.IsFinite(recordFps) || recordFps < 0)
+            throw new InvalidOperationException("Частота записи должна быть неотрицательным числом; 0 означает частоту камеры.");
+        if (IsRecording && (draft.SelectedCodec.Codec != SelectedCodec.Codec ||
+            Math.Abs(recordFps - _preferences.RecordingFps) > 1e-9))
+            throw new InvalidOperationException("Остановите запись перед изменением кодека или частоты.");
 
+        _preferences.RecordingCodec = draft.SelectedCodec.Codec;
+        _preferences.RecordingFps = recordFps;
+        SelectedCodec = Codecs.First(codec => codec.Codec == draft.SelectedCodec.Codec);
+        FpsText = recordFps.ToString("0.##", CultureInfo.InvariantCulture);
+        _session.Settings.Codec = SelectedCodec.Codec;
+        _session.Settings.RecordFps = recordFps;
         _preferences.AutoExposureOnStartup = draft.AutoExposureOnStartup;
         if (draft.ExposureSpecified) _preferences.StartupExposureMs = draft.ExposureMs;
         if (draft.GainSpecified) _preferences.StartupGain = draft.Gain;
@@ -422,6 +443,12 @@ public sealed partial class MainViewModel
         }
         _session.Settings.VideoResolution = video;
         _session.Settings.PhotoResolution = photo;
+        if (photo is { } selectedPhoto && Resolutions.Any(r => r == selectedPhoto))
+        {
+            _syncing = true;
+            SelectedPhotoResolution = selectedPhoto;
+            _syncing = false;
+        }
     }
 
     private static bool SameCamera(CameraInfo? left, CameraInfo? right) =>

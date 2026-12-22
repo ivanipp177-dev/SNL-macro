@@ -11,6 +11,7 @@
             <RowDefinition Height="150"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -43,7 +44,14 @@
 
         <TextBlock Grid.Row="4" Text="Стереомикроскоп" FontWeight="SemiBold" Margin="0,8,0,4"/>
 
-        <GroupBox Grid.Row="5" Header="Параметры стереомикроскопа" Padding="8">
+        <Grid Grid.Row="5" Margin="0,4,0,8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Модель микроскопа" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <TextBox Grid.Column="1" Text="{Binding MicroscopeModel, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Модель микроскопа будет указана в итоговом отчёте"/>
+        </Grid>
+
+        <GroupBox Grid.Row="6" Header="Параметры стереомикроскопа" Padding="8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -101,7 +109,7 @@
             </Grid>
         </GroupBox>
 
-        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+        <StackPanel Grid.Row="7" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button Content="Сохранить" IsDefault="True" Click="Save_Click" MinWidth="100"
                     Margin="0,0,8,0" Padding="12,6"/>
             <Button Content="Отменить" IsCancel="True" MinWidth="90" Padding="12,6"/>

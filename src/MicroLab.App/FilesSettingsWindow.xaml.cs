@@ -25,6 +25,16 @@ public partial class FilesSettingsWindow : Window
         if (dialog.ShowDialog(this) == true) Settings.SessionDirectory = dialog.FolderName;
     }
 
+    private void BrowseVideoFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Папка видеозаписей",
+            InitialDirectory = ExistingDirectory(Settings.VideoDirectory),
+        };
+        if (dialog.ShowDialog(this) == true) Settings.VideoDirectory = dialog.FolderName;
+    }
+
     private void BrowseWorkingFolder_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog

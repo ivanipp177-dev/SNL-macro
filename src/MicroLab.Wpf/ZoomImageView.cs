@@ -64,6 +64,7 @@ public sealed class ZoomImageView : Border
         nameof(ScaleBarLengthMicrometers), typeof(double), typeof(ZoomImageView),
         new PropertyMetadata(10d, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
 
+
     private const double ZoomStep = 1.2;
     private const double MaxZoomFactor = 64;
     private readonly Grid _overlay = new() { Background = Brushes.Transparent };
@@ -701,7 +702,19 @@ public sealed class ZoomImageView : Border
             ClearSelection();
             return;
         }
-
+        if (FindDisplacementCurveAt(viewPoint) is { } displacementCurve &&
+            Mouse.Capture(this, CaptureMode.Element))
+        {
+            ClearSelection();
+            SelectedPolylineId = displacementCurve.Id;
+            _polylineMeasurementTool.BeginPolylineDrag(displacementCurve.Id, displacementCurve,
+                ViewToImage(viewPoint));
+            Focus();
+            Cursor = Cursors.SizeAll;
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (SelectedCircleId is not null && FindSelectedCircleHandleAt(viewPoint) is { } circleHandle &&
             double.IsFinite(MicrometersPerPixel) && MicrometersPerPixel > 0)
         {
@@ -750,7 +763,13 @@ public sealed class ZoomImageView : Border
             ClearSelection();
             SelectedPolylineId = polyline.Id;
             Focus();
-            Cursor = Cursors.Hand;
+            if (polyline.IsDisplacementCurve && Mouse.Capture(this, CaptureMode.Element))
+            {
+                _polylineMeasurementTool.BeginPolylineDrag(polyline.Id, polyline, ViewToImage(viewPoint));
+                Cursor = Cursors.SizeAll;
+            }
+            else
+                Cursor = Cursors.Hand;
             InvalidateVisual();
             e.Handled = true;
             return;
@@ -937,7 +956,8 @@ public sealed class ZoomImageView : Border
         if (!_isPanning)
         {
             Point pointer = e.GetPosition(this);
-            Cursor = IsScaleBarHit(pointer) || FindSelectedPolylineNodeAt(pointer) is not null || FindSelectedRectangleHandleAt(pointer) is not null ||
+            Cursor = IsScaleBarHit(pointer) || FindDisplacementCurveAt(pointer) is not null ||
+                FindSelectedPolylineNodeAt(pointer) is not null || FindSelectedRectangleHandleAt(pointer) is not null ||
                 FindSelectedFreeContourNodeAt(pointer) is not null || FindSelectedEllipseHandleAt(pointer) is not null ||
                 FindSelectedCircleHandleAt(pointer) is not null || FindSelectedHandleAt(pointer) is not null
                 ? Cursors.SizeAll
@@ -1197,6 +1217,29 @@ public sealed class ZoomImageView : Border
         if (IsMouseCaptured) ReleaseMouseCapture();
         Cursor = IsLineMeasurementMode || IsCircleMeasurementMode || IsEllipseMeasurementMode ||
             IsFreeContourMeasurementMode || IsRectangleMeasurementMode || IsPolylineMeasurementMode ? Cursors.Cross : null;
+    }
+
+    private DomainPolylineMeasurement? FindDisplacementCurveAt(Point viewPoint)
+    {
+        MeasurementToolContext context = CreateMeasurementToolContext();
+        DomainPolylineMeasurement[] curves = OfType<DomainPolylineMeasurement>()
+            .Where(item => item.IsDisplacementCurve).ToArray();
+        for (int curveIndex = curves.Length - 1; curveIndex >= 0; curveIndex--)
+        {
+            Point[] points = curves[curveIndex].Vertices.Select(point => context.ImageToView(
+                new Point(point.X * context.ImageWidth, point.Y * context.ImageHeight))).ToArray();
+            for (int index = 1; index < points.Length; index++)
+            {
+                Point start = points[index - 1];
+                Vector segment = points[index] - start;
+                double lengthSquared = segment.LengthSquared;
+                double t = lengthSquared <= 0 ? 0 : Math.Clamp(
+                    Vector.Multiply(viewPoint - start, segment) / lengthSquared, 0, 1);
+                if ((viewPoint - (start + t * segment)).Length <= 24)
+                    return curves[curveIndex];
+            }
+        }
+        return null;
     }
 
     private DomainPolylineMeasurement? FindPolylineAt(Point viewPoint)

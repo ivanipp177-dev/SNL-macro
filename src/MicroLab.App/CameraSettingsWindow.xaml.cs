@@ -19,6 +19,8 @@ public partial class CameraSettingsWindow : Window
                 or nameof(CameraSettingsDraft.Gain)
                 or nameof(CameraSettingsDraft.AutoExposureOnStartup))
                 _viewModel.PreviewCameraExposure(settings.AutoExposureOnStartup, settings.ExposureMs, settings.Gain);
+            if (e.PropertyName == nameof(CameraSettingsDraft.TestCamera))
+                _viewModel.CameraTestOverlayVisible = settings.TestCamera;
         };
         Loaded += (_, _) =>
         {

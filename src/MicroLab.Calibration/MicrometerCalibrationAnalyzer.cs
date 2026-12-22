@@ -28,22 +28,31 @@ public static class MicrometerCalibrationAnalyzer
         if (grayscalePixels.Length != checked(width * height))
             throw new ArgumentException("Ожидается упакованный массив Gray8: ровно один байт на пиксель.", nameof(grayscalePixels));
 
+        // Search on progressively blurred proxies only. Thin grinding grooves should fade
+        // before thick ticks; never fall back to the unblurred frame and risk calibrating from
+        // the wrong line family. The image dimensions stay unchanged for pixel measurements.
         byte[] pixels = grayscalePixels;
-        byte threshold = FindOtsuThreshold(pixels);
-        var marks = FindElongatedComponents(pixels, width, height, threshold);
-
-        if (marks.Count < 6)
-            throw new InvalidOperationException("Не удалось уверенно найти деления шкалы. Увеличьте шкалу в кадре и убедитесь, что риски контрастны.");
-
-        double theta = FindDominantOrientation(marks, height, out double orientationCoherence);
-        if (orientationCoherence < 0.72)
-            throw new InvalidOperationException("Линии на изображении имеют несколько направлений. Выберите кадр, где шкала различима.");
-
-        var aligned = marks
-            .Where(mark => AngleDifference(mark.Angle, theta) <= DegreesToRadians(12))
-            .ToList();
-        if (aligned.Count < 6)
-            throw new InvalidOperationException("Недостаточно параллельных отметок шкалы для расчёта.");
+        List<Mark> marks = [];
+        List<Mark> aligned = [];
+        double theta = 0;
+        double orientationCoherence = 0;
+        bool foundScaleOrientation = false;
+        for (int blurPass = 0; blurPass < 3; blurPass++)
+        {
+            pixels = BlurGrayForScaleSearch(pixels, width, height);
+            marks = FindElongatedComponents(pixels, width, height, FindOtsuThreshold(pixels));
+            if (marks.Count < 6) continue;
+            theta = FindDominantOrientation(marks, height, out orientationCoherence);
+            if (orientationCoherence < 0.72) continue;
+            aligned = marks.Where(mark => AngleDifference(mark.Angle, theta) <= DegreesToRadians(12)).ToList();
+            if (aligned.Count >= 6)
+            {
+                foundScaleOrientation = true;
+                break;
+            }
+        }
+        if (!foundScaleOrientation)
+            throw new InvalidOperationException("Не удалось найти достаточно параллельных рисок линейки даже после нескольких уровней размытия. Увеличьте масштаб шкалы и проверьте, что её поперечные деления различимы.");
 
         // Центры штрихов должны лежать примерно на одной поперечной линии. Это
         // отсекает, например, вертикальные штрихи водяного знака под шкалой.
@@ -67,13 +76,31 @@ public static class MicrometerCalibrationAnalyzer
         // автоматически учитывает наклон шкалы относительно строк/столбцов кадра.
         double scaleAxisX = -Math.Sin(theta);
         double scaleAxisY = Math.Cos(theta);
-        var positions = aligned
+        var coarsePositions = aligned
             .Select(mark => mark.X * scaleAxisX + mark.Y * scaleAxisY)
+            .OrderBy(value => value)
+            .ToList();
+        coarsePositions = MergeNearPositions(coarsePositions, Math.Max(1.25, Math.Min(width, height) * 0.0015));
+        if (coarsePositions.Count < 6)
+            throw new InvalidOperationException("Найдено слишком мало отдельных делений шкалы.");
+
+        double[] coarseGaps = coarsePositions.Zip(coarsePositions.Skip(1), (left, right) => right - left)
+            .Where(gap => gap > 0).OrderBy(gap => gap).ToArray();
+        double coarsePitch = Quantile(coarseGaps, 0.25);
+        if (!double.IsFinite(coarsePitch) || coarsePitch <= 0)
+            throw new InvalidOperationException("Не удалось предварительно оценить шаг шкалы.");
+
+        // Blur is used only to find tick candidates/orientation. Refine each tick center
+        // on the original grayscale image by averaging contrast along the tick and locating
+        // its strongest cross-tick profile peak.
+        var positions = aligned
+            .Select(mark => RefineScaleAxisPosition(grayscalePixels, width, height, mark,
+                scaleAxisX, scaleAxisY, coarsePitch))
             .OrderBy(value => value)
             .ToList();
         positions = MergeNearPositions(positions, Math.Max(1.25, Math.Min(width, height) * 0.0015));
         if (positions.Count < 6)
-            throw new InvalidOperationException("Найдено слишком мало отдельных делений шкалы.");
+            throw new InvalidOperationException("Недостаточно отдельных делений после уточнения положения на исходном изображении.");
 
         double[] gaps = positions.Zip(positions.Skip(1), (left, right) => right - left)
             .Where(gap => gap > 0)
@@ -93,7 +120,11 @@ public static class MicrometerCalibrationAnalyzer
             throw new InvalidOperationException("Деления слишком близки друг к другу для точного измерения в этом разрешении.");
 
         double distance = positions[^1] - positions[0];
-        int intervalCount = (int)Math.Round(distance / pitch, MidpointRounding.AwayFromZero);
+        // Count each observed adjacent gap independently. Rounding totalDistance / pitch
+        // can invent an extra division when several individually single-step gaps accumulate
+        // small sub-pixel/threshold errors (e.g. 9 marks must normally yield 8 intervals).
+        int intervalCount = gaps.Sum(gap => Math.Max(1,
+            (int)Math.Round(gap / pitch, MidpointRounding.AwayFromZero)));
         if (intervalCount < 5 || distance <= 0)
             throw new InvalidOperationException("Недостаточная длина видимой шкалы: нужны как минимум пять минимальных интервалов.");
 
@@ -183,17 +214,47 @@ public static class MicrometerCalibrationAnalyzer
 
     private static double FindDominantOrientation(IReadOnlyList<Mark> marks, int height, out double coherence)
     {
-        double sumCos = 0, sumSin = 0, totalWeight = 0;
-        double maxWeight = Math.Min(height * 0.5, marks.Max(mark => mark.Length));
-        foreach (var mark in marks)
+        // A global circular mean can fall between two real line families (for example,
+        // horizontal surface grooves and vertical ruler ticks). First choose the modal
+        // orientation bin, then average only its local inliers.
+        const int binCount = 36; // 5 degrees per bin over the unoriented [0, 180°) range.
+        var histogram = new double[binCount];
+        double maxLength = Math.Min(height * 0.5, marks.Max(mark => mark.Length));
+        foreach (Mark mark in marks)
         {
-            double weight = Math.Min(mark.Length, maxWeight);
+            double angle = mark.Angle % Math.PI;
+            if (angle < 0) angle += Math.PI;
+            int bin = Math.Clamp((int)(angle / Math.PI * binCount), 0, binCount - 1);
+            histogram[bin] += 1;
+        }
+
+        int peakBin = 0;
+        double peakScore = double.NegativeInfinity;
+        for (int bin = 0; bin < binCount; bin++)
+        {
+            double score = 0;
+            for (int delta = -2; delta <= 2; delta++)
+                score += histogram[(bin + delta + binCount) % binCount];
+            if (score > peakScore)
+            {
+                peakScore = score;
+                peakBin = bin;
+            }
+        }
+
+        double seedAngle = (peakBin + 0.5) * Math.PI / binCount;
+        double sumCos = 0, sumSin = 0, totalWeight = 0;
+        foreach (Mark mark in marks)
+        {
+            if (AngleDifference(mark.Angle, seedAngle) > DegreesToRadians(12)) continue;
+            double length = Math.Min(mark.Length, maxLength);
+            double weight = Math.Sqrt(Math.Max(1, length));
             sumCos += weight * Math.Cos(2 * mark.Angle);
             sumSin += weight * Math.Sin(2 * mark.Angle);
             totalWeight += weight;
         }
         coherence = totalWeight <= 0 ? 0 : Math.Sqrt(sumCos * sumCos + sumSin * sumSin) / totalWeight;
-        return 0.5 * Math.Atan2(sumSin, sumCos);
+        return totalWeight <= 0 ? seedAngle : 0.5 * Math.Atan2(sumSin, sumCos);
     }
 
     private static (int Start, int End) FindLargestWindow(double[] sortedValues, double width)
@@ -232,6 +293,102 @@ public static class MicrometerCalibrationAnalyzer
             }
         }
         return merged;
+    }
+
+    private static double RefineScaleAxisPosition(byte[] original, int width, int height, Mark mark,
+        double scaleAxisX, double scaleAxisY, double coarsePitch)
+    {
+        const int scanCount = 7;
+        double markAxisX = Math.Cos(mark.Angle);
+        double markAxisY = Math.Sin(mark.Angle);
+        double coarsePosition = mark.X * scaleAxisX + mark.Y * scaleAxisY;
+        int radius = (int)Math.Clamp(Math.Round(coarsePitch * 0.15), 3, 16);
+        int halfSegment = (int)Math.Clamp(Math.Round(mark.Length * 0.20), 4, 40);
+        int bandHalfWidth = Math.Clamp(halfSegment / (scanCount * 2), 1, 3);
+        var profile = new double[radius * 2 + 1];
+        var scanCenters = new List<double>(scanCount);
+
+        // Measure the same tick in several short bands along its axis. Edge chips or
+        // reflections affect only some bands; taking the median rejects those outliers.
+        for (int scan = 0; scan < scanCount; scan++)
+        {
+            double alongCenter = -halfSegment + (2.0 * halfSegment * (scan + 0.5) / scanCount);
+            for (int offset = -radius; offset <= radius; offset++)
+            {
+                double darkness = 0;
+                int samples = 0;
+                for (int alongDelta = -bandHalfWidth; alongDelta <= bandHalfWidth; alongDelta++)
+                {
+                    double along = alongCenter + alongDelta;
+                    double x = mark.X + scaleAxisX * offset + markAxisX * along;
+                    double y = mark.Y + scaleAxisY * offset + markAxisY * along;
+                    if (x < 0 || x > width - 1 || y < 0 || y > height - 1) continue;
+                    darkness += 255 - SampleGrayBilinear(original, width, height, x, y);
+                    samples++;
+                }
+                profile[offset + radius] = samples > 0 ? darkness / samples : 0;
+            }
+
+            int peak = 0;
+            for (int i = 1; i < profile.Length; i++)
+                if (profile[i] > profile[peak]) peak = i;
+            double baseline = (profile[0] + profile[^1]) * 0.5;
+            if (profile[peak] - baseline < 2.0) continue;
+
+            double weightedOffset = 0;
+            double totalWeight = 0;
+            for (int i = Math.Max(0, peak - 2); i <= Math.Min(profile.Length - 1, peak + 2); i++)
+            {
+                double weight = Math.Max(0, profile[i] - baseline);
+                weightedOffset += (i - radius) * weight;
+                totalWeight += weight;
+            }
+            if (totalWeight > 1e-6)
+                scanCenters.Add(coarsePosition + Math.Clamp(weightedOffset / totalWeight, -radius, radius));
+        }
+
+        if (scanCenters.Count < 3) return coarsePosition;
+        scanCenters.Sort();
+        return Median(scanCenters);
+    }
+
+    private static double SampleGrayBilinear(byte[] pixels, int width, int height, double x, double y)
+    {
+        int x0 = (int)Math.Floor(x), y0 = (int)Math.Floor(y);
+        int x1 = Math.Min(x0 + 1, width - 1), y1 = Math.Min(y0 + 1, height - 1);
+        double wx = x - x0, wy = y - y0;
+        double top = pixels[y0 * width + x0] * (1 - wx) + pixels[y0 * width + x1] * wx;
+        double bottom = pixels[y1 * width + x0] * (1 - wx) + pixels[y1 * width + x1] * wx;
+        return top * (1 - wy) + bottom * wy;
+    }
+
+    private static byte[] BlurGrayForScaleSearch(byte[] source, int width, int height)
+    {
+        // 5-tap binomial kernel [1,4,6,4,1]/16, applied separably. It attenuates
+        // single-pixel grooves while preserving tick centers and overall image scale.
+        ReadOnlySpan<int> kernel = [1, 4, 6, 4, 1];
+        var horizontal = new byte[source.Length];
+        var blurred = new byte[source.Length];
+        for (int y = 0; y < height; y++)
+        {
+            int row = y * width;
+            for (int x = 0; x < width; x++)
+            {
+                int sum = 0;
+                for (int k = -2; k <= 2; k++)
+                    sum += kernel[k + 2] * source[row + Math.Clamp(x + k, 0, width - 1)];
+                horizontal[row + x] = (byte)((sum + 8) / 16);
+            }
+        }
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int sum = 0;
+            for (int k = -2; k <= 2; k++)
+                sum += kernel[k + 2] * horizontal[Math.Clamp(y + k, 0, height - 1) * width + x];
+            blurred[y * width + x] = (byte)((sum + 8) / 16);
+        }
+        return blurred;
     }
 
     private static byte FindOtsuThreshold(byte[] pixels)

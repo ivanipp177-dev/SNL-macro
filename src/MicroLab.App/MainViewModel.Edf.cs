@@ -1,11 +1,39 @@
 using MicroLab.Core;
 using MicroLab.Imaging;
 using MicroLab.Session;
+using CommunityToolkit.Mvvm.Input;
+using System.Windows;
 
 namespace MicroLab.App;
 
 public sealed partial class MainViewModel
 {
+    private bool CanDeleteEdfRawFilesNow() => !IsEdfCapturing && !IsEdfSaving && !IsEdfPreprocessing;
+
+    [RelayCommand(CanExecute = nameof(CanDeleteEdfRawFilesNow))]
+    private void DeleteEdfRawFiles()
+    {
+        string scope = DeleteEdfAllSessions ? "во всех сессиях текущего пользователя" : "в этой сессии";
+        if (MessageBox.Show(Application.Current.MainWindow,
+                $"Удалить временные RAW-файлы EDF {scope}? Готовые снимки и результаты обработки не удаляются.",
+                "Удаление временных RAW-файлов", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        string? currentFolder = _sessionService.Current?.Record.Folder;
+        string parentFolder = string.IsNullOrWhiteSpace(_preferences.SessionDirectory)
+            ? ActiveCaptureDirectory()
+            : _preferences.SessionDirectory;
+        if (string.IsNullOrWhiteSpace(currentFolder)) currentFolder = ActiveCaptureDirectory();
+        RawFileCleanup result = SessionWorkspace.DeleteEdfRawFiles(parentFolder, _identity.UserName,
+            currentFolder, DeleteEdfAllSessions);
+        Status = $"Удалено RAW-файлов: {result.RemovedFiles}.";
+        if (result.FailedFiles.Count > 0)
+            Warning = $"Не удалось удалить {result.FailedFiles.Count} RAW-файл(ов): " + string.Join("; ", result.FailedFiles.Take(5));
+        else if (result.RemovedFiles == 0)
+            Status = "В выбранной области временных RAW-файлов EDF не найдено.";
+        RecordSessionEvent("edf", Status);
+    }
+
     public EdfSettingsDraft CreateEdfSettingsDraft()
     {
         if (!IsOpen || _session.Camera is not { } open)
@@ -22,6 +50,8 @@ public sealed partial class MainViewModel
             _preferences.EdfMaxFramesHigh,
             _preferences.EdfIntervalLowMs,
             _preferences.EdfIntervalHighMs,
+            _preferences.EdfCountdownCount,
+            _preferences.EdfCountdownIntervalMs,
             _preferences.EdfShowDebugInfo,
             _preferences.EdfDeleteStackFramesOnNewSession);
     }
@@ -35,6 +65,9 @@ public sealed partial class MainViewModel
         _preferences.EdfMaxFramesHigh = draft.MaxFramesHigh;
         _preferences.EdfIntervalLowMs = draft.IntervalLowMs;
         _preferences.EdfIntervalHighMs = draft.IntervalHighMs;
+        _preferences.EdfCountdownCount = draft.CountdownCount;
+        _preferences.EdfCountdownIntervalMs = (int)Math.Round(draft.CountdownStepSeconds * 1000,
+            MidpointRounding.AwayFromZero);
         _preferences.EdfShowDebugInfo = draft.ShowDebugInfo;
         _preferences.EdfDeleteStackFramesOnNewSession = draft.DeleteStackFramesOnNewSession;
         _preferences.Save();

@@ -29,6 +29,8 @@ public sealed partial class EdfSettingsDraft : ObservableObject
         int maxFramesHigh,
         int intervalLowMs,
         int intervalHighMs,
+        int countdownCount,
+        int countdownIntervalMs,
         bool showDebugInfo,
         bool deleteStackFramesOnNewSession)
     {
@@ -47,6 +49,8 @@ public sealed partial class EdfSettingsDraft : ObservableObject
         _maxFramesHigh = EdfCaptureProfile.ClampFrames(maxFramesHigh, highResolution: true);
         _intervalLowMs = EdfCaptureProfile.SnapInterval(intervalLowMs);
         _intervalHighMs = EdfCaptureProfile.SnapInterval(intervalHighMs);
+        _countdownCount = Math.Clamp(countdownCount, 3, 10);
+        _countdownStepSeconds = Math.Clamp(Math.Round(countdownIntervalMs / 100.0, MidpointRounding.AwayFromZero) / 10.0, 0.2, 1.0);
         _showDebugInfo = showDebugInfo;
         _deleteStackFramesOnNewSession = deleteStackFramesOnNewSession;
     }
@@ -56,6 +60,9 @@ public sealed partial class EdfSettingsDraft : ObservableObject
     public IReadOnlyList<int> LowFrameOptions { get; } = EdfCaptureProfile.FrameChoices(false);
     public IReadOnlyList<int> HighFrameOptions { get; } = EdfCaptureProfile.FrameChoices(true);
     public IReadOnlyList<int> IntervalOptions { get; } = EdfCaptureProfile.IntervalChoices();
+    public IReadOnlyList<int> CountdownCountOptions { get; } = Enumerable.Range(3, 8).ToArray();
+    public IReadOnlyList<double> CountdownStepOptions { get; } =
+        Enumerable.Range(2, 9).Select(value => value / 10.0).ToArray();
     public bool HasResolutions => Resolutions.Count > 0;
 
     [ObservableProperty] private EdfResolutionChoice? _selectedResolution;
@@ -63,6 +70,8 @@ public sealed partial class EdfSettingsDraft : ObservableObject
     [ObservableProperty] private int _maxFramesHigh;
     [ObservableProperty] private int _intervalLowMs;
     [ObservableProperty] private int _intervalHighMs;
+    [ObservableProperty] private int _countdownCount;
+    [ObservableProperty] private double _countdownStepSeconds;
     [ObservableProperty] private bool _showDebugInfo;
     [ObservableProperty] private bool _deleteStackFramesOnNewSession;
 
@@ -84,6 +93,9 @@ public sealed partial class EdfSettingsDraft : ObservableObject
         MaxFramesHigh = EdfCaptureProfile.ClampFrames(MaxFramesHigh, highResolution: true);
         IntervalLowMs = EdfCaptureProfile.SnapInterval(IntervalLowMs);
         IntervalHighMs = EdfCaptureProfile.SnapInterval(IntervalHighMs);
+        CountdownCount = Math.Clamp(CountdownCount, 3, 10);
+        double steps = Math.Round(CountdownStepSeconds * 10, MidpointRounding.AwayFromZero) / 10.0;
+        CountdownStepSeconds = Math.Clamp(steps, 0.2, 1.0);
     }
 
     private EdfResolutionChoice? Find(Resolution? resolution)

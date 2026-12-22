@@ -23,12 +23,15 @@ public partial class LoginWindow : Window
 
     private void AccountSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        bool passwordRequired = AccountComboBox.SelectedItem is AccountSummary { Role: not AccessRole.Demo };
-        PasswordInput.IsEnabled = passwordRequired;
-        if (!passwordRequired) PasswordInput.Clear();
-        HintText.Text = AccountComboBox.SelectedItem is AccountSummary { Role: AccessRole.Demo }
-            ? "Демо-вход не требует пароля и не открывает раздел «Методики»."
-            : "Введите пароль учётной записи.";
+        bool hasAccountPassword = AccountComboBox.SelectedItem is AccountSummary { HasPassword: true };
+        PasswordInput.IsEnabled = hasAccountPassword;
+        if (!hasAccountPassword) PasswordInput.Clear();
+        HintText.Text = AccountComboBox.SelectedItem switch
+        {
+            AccountSummary { Role: AccessRole.Demo } => "Демо-вход без пароля не открывает раздел «Методики».",
+            AccountSummary { HasPassword: false } => "Для этой учётной записи пароль не задан; нажмите «Войти».",
+            _ => "Введите пароль учётной записи.",
+        };
     }
 
     private void PasswordChanged(object sender, RoutedEventArgs e) => LoginButton.IsEnabled = AccountComboBox.SelectedItem is not null;

@@ -24,25 +24,67 @@
                         <TextBox Text="{Binding SessionDirectory, UpdateSourceTrigger=PropertyChanged}"
                                  VerticalContentAlignment="Center" ToolTip="Родительская папка сеансов этого пользователя"/>
                     </DockPanel>
-                    <TextBlock Text="Префикс сеанса" Margin="0,10,0,4"/>
-                    <TextBox Text="{Binding SessionPrefix, UpdateSourceTrigger=PropertyChanged}" MaxLength="48"
-                             ToolTip="Например, S даст папку S_20261216_1"/>
-                    <TextBlock Text="Следующая папка сеанса" Margin="0,10,0,4"/>
-                    <TextBlock Text="{Binding SessionFolderExample}" TextWrapping="Wrap" Foreground="#FF23466B"/>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Префикс сеанса" Margin="0,0,10,4"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="Следующая папка сеанса" Margin="0,0,0,4"/>
+                        <TextBox Grid.Row="1" Grid.Column="0"
+                                 Text="{Binding SessionPrefix, UpdateSourceTrigger=PropertyChanged}" MaxLength="48"
+                                 Margin="0,0,10,0" ToolTip="Например, S даст папку S_20261216_1"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SessionFolderExample}"
+                                   TextWrapping="Wrap" Foreground="#FF23466B" VerticalAlignment="Center"/>
+                    </Grid>
                 </StackPanel>
             </GroupBox>
 
             <GroupBox Header="Снимки" Padding="12" Margin="0,0,0,12"
                       ToolTip="Пока сеанс открыт, снимки, видео и стеки EDF сохраняются в его папку, если не выбран другой путь.">
-                <StackPanel>
-                    <TextBlock Text="Префикс имени файла" Margin="0,0,0,4"/>
-                    <TextBox Text="{Binding SnapshotPrefix, UpdateSourceTrigger=PropertyChanged}" MaxLength="48"
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="160"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Префикс" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBox Grid.Column="1" Text="{Binding SnapshotPrefix, UpdateSourceTrigger=PropertyChanged}"
+                             MaxLength="48" VerticalContentAlignment="Center" Margin="0,0,12,0"
                              ToolTip="Например, snap даст имя вида snap_20261216_143015_123.png"/>
-                    <TextBlock Text="Формат" Margin="0,10,0,4"/>
-                    <ComboBox ItemsSource="{Binding Formats}" SelectedValuePath="Format"
+                    <TextBlock Grid.Column="2" Text="Формат" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox Grid.Column="3" ItemsSource="{Binding Formats}" SelectedValuePath="Format"
                               SelectedValue="{Binding SnapshotFormat}"
                               ToolTip="Формат новых снимков и формат по умолчанию для «Сохранить как»"/>
-                </StackPanel>
+                </Grid>
+            </GroupBox>
+
+            <GroupBox Header="Недавние файлы" Padding="12" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="120"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Максимум недавних файлов" VerticalAlignment="Center"/>
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding RecentFileCountOptions}"
+                              SelectedItem="{Binding MaximumRecentFiles}"
+                              ToolTip="От 1 до 15 записей в меню «Файл → Недавние файлы»"/>
+                </Grid>
+            </GroupBox>
+
+            <GroupBox Header="Папка видеозаписей" Padding="12" Margin="0,0,0,12"
+                      ToolTip="Папка для видеозаписей, если для текущего сеанса не используется его папка.">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Обзор..." Click="BrowseVideoFolder_Click"
+                            Margin="8,0,0,0" Padding="10,4"/>
+                    <TextBox Text="{Binding VideoDirectory, UpdateSourceTrigger=PropertyChanged}"
+                             VerticalContentAlignment="Center"/>
+                </DockPanel>
             </GroupBox>
 
             <GroupBox Header="Рабочая папка" Padding="12"

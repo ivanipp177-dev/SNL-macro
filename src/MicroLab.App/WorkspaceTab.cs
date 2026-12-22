@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media.Imaging;
+using System.Windows.Documents;
 using MicroLab.Wpf;
 using MicroLab.Measurement;
 using MicroLab.Imaging;
@@ -351,6 +352,14 @@ public abstract class WorkspaceTab : INotifyPropertyChanged
 }
 
 public sealed class LivePreviewTab() : WorkspaceTab("Камера", canClose: false);
+
+public sealed class MarkdownReportTab(string path, string markdown)
+    : WorkspaceTab(System.IO.Path.GetFileName(path), canClose: true)
+{
+    public string Path { get; } = path;
+    public string Markdown { get; } = markdown;
+    public FlowDocument Document { get; } = MarkdownReportDocumentBuilder.Build(markdown, path);
+}
 
 public sealed class MethodInstructionTab(string methodName, MethodChecklistItem checklistItem)
     : WorkspaceTab("Инструкция методики", canClose: true)

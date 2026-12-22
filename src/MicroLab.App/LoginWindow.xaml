@@ -1,7 +1,7 @@
 <Window x:Class="MicroLab.App.LoginWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Вход в SNL-macro" Width="430" Height="280" ResizeMode="NoResize"
+        Title="Вход в nView-macro" Width="430" Height="280" ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True">
     <Grid Margin="22">
         <Grid.RowDefinitions>
@@ -12,15 +12,21 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel Grid.Row="0" Margin="0,0,0,18">
-            <TextBlock Text="SNL-macro" FontSize="23" FontWeight="SemiBold" Foreground="#FF23466B"/>
+            <TextBlock Text="nView-macro" FontSize="23" FontWeight="SemiBold" Foreground="#FF23466B"/>
             <TextBlock Text="Войдите, чтобы открыть рабочее окружение и разрешённые методики."
                        TextWrapping="Wrap" Foreground="#FF59636E" Margin="0,4,0,0"/>
         </StackPanel>
         <Grid Grid.Row="1" Margin="0,0,0,10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <TextBlock Text="Пользователь" VerticalAlignment="Center"/>
-            <ComboBox x:Name="AccountComboBox" Grid.Column="1" DisplayMemberPath="UserName"
-                      SelectedValuePath="Id" SelectionChanged="AccountSelectionChanged" MinHeight="30"/>
+            <ComboBox x:Name="AccountComboBox" Grid.Column="1"
+                      SelectedValuePath="Id" SelectionChanged="AccountSelectionChanged" MinHeight="30">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Login}"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
         </Grid>
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>

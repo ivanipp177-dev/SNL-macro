@@ -20,6 +20,9 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     private ICamera? _camera;
     private WriteableBitmap? _bitmap;
     private ColorAdjustment _colorAdjustment = ColorAdjustment.Neutral;
+    private float _specularStrength;
+    private bool _overexposureHighlightEnabled;
+    private byte[]? _highlightBuffer;
     private long _lastColorRenderTick;
     private long _lastPreviewDispatchTick;
     private int _pending;
@@ -46,6 +49,23 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
         if (_camera is not null) QueueRender();
     }
 
+    /// <summary>Устанавливает силу экспериментального подавления зеркальной составляющей только для отображения.</summary>
+    public void SetSpecularSuppressionStrength(float strength)
+    {
+        strength = float.IsFinite(strength) ? Math.Clamp(strength, 0f, 0.8f) : 0f;
+        if (Math.Abs(_specularStrength - strength) < 0.0001f) return;
+        _specularStrength = strength;
+        if (_camera is not null) QueueRender();
+    }
+
+    /// <summary>Подсвечивает пересвеченные пиксели только в live-превью.</summary>
+    public void SetOverexposureHighlight(bool enabled)
+    {
+        if (_overexposureHighlightEnabled == enabled) return;
+        _overexposureHighlightEnabled = enabled;
+        if (_camera is not null) QueueRender();
+    }
+
     public void Attach(ICamera? camera)
     {
         if (_camera is not null) _camera.FrameArrived -= OnFrame;
@@ -64,7 +84,8 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     private void OnFrame(object? sender, EventArgs e)
     {
         long now = Environment.TickCount64;
-        long intervalMs = GetPreviewIntervalMs(_camera?.CurrentResolution?.Area ?? 0);
+        long intervalMs = Math.Max(GetPreviewIntervalMs(_camera?.CurrentResolution?.Area ?? 0),
+            _overexposureHighlightEnabled ? 100 : 0);
         long previousDispatch = Interlocked.Read(ref _lastPreviewDispatchTick);
         if (intervalMs > 0 && now - previousDispatch < intervalMs) return;
         Interlocked.Exchange(ref _lastPreviewDispatchTick, now);
@@ -102,7 +123,8 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
         }
 
         ColorAdjustment adjustment = _colorAdjustment;
-        if (adjustment.IsNeutral)
+        float specularStrength = _specularStrength;
+        if (adjustment.IsNeutral && specularStrength <= 0.001f)
         {
             try
             {
@@ -148,13 +170,14 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
             try
             {
                 ColorAdjustmentProcessor.Transform(frame.Data, adjustedData.Buffer, frame.Width, frame.Height,
-                    frame.Stride, frame.Format, adjustment);
+                    frame.Stride, frame.Format, adjustment, specularStrength);
                 DispatcherOperation operation = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
                 {
                     bool staleAdjustment = false;
                     try
                     {
-                        staleAdjustment = ReferenceEquals(camera, _camera) && adjustment != _colorAdjustment;
+                        staleAdjustment = ReferenceEquals(camera, _camera) &&
+                            (adjustment != _colorAdjustment || Math.Abs(specularStrength - _specularStrength) > 0.0001f);
                         if (!staleAdjustment && ReferenceEquals(camera, _camera) && frame.Sequence > ShownSequence)
                             WriteFrame(frame, adjustedData.Buffer);
                     }
@@ -184,19 +207,78 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
 
     private void WriteFrame(Frame frame, byte[] pixels)
     {
-        var format = frame.Format switch
+        System.Windows.Media.PixelFormat format;
+        byte[] output = pixels;
+        int outputStride = frame.Stride;
+        if (_overexposureHighlightEnabled)
         {
-            Core.PixelFormat.Bgr32 => WpfPixelFormats.Bgr32,
-            Core.PixelFormat.Bgr24 => WpfPixelFormats.Bgr24,
-            Core.PixelFormat.Gray8 => WpfPixelFormats.Gray8,
-            _ => WpfPixelFormats.Bgr32,
-        };
+            format = WpfPixelFormats.Bgr32;
+            outputStride = checked(frame.Width * 4);
+            int length = checked(outputStride * frame.Height);
+            if (_highlightBuffer is null || _highlightBuffer.Length != length)
+                _highlightBuffer = new byte[length];
+            output = _highlightBuffer;
+            ApplyOverexposureHighlight(frame, pixels, output, outputStride);
+        }
+        else
+        {
+            format = frame.Format switch
+            {
+                Core.PixelFormat.Bgr32 => WpfPixelFormats.Bgr32,
+                Core.PixelFormat.Bgr24 => WpfPixelFormats.Bgr24,
+                Core.PixelFormat.Gray8 => WpfPixelFormats.Gray8,
+                _ => WpfPixelFormats.Bgr32,
+            };
+        }
+
         bool recreate = _bitmap is null || _bitmap.PixelWidth != frame.Width ||
                         _bitmap.PixelHeight != frame.Height || _bitmap.Format != format;
         if (recreate) _bitmap = new WriteableBitmap(frame.Width, frame.Height, 96, 96, format, null);
-        _bitmap!.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height), pixels, frame.Stride, 0);
+        _bitmap!.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height), output, outputStride, 0);
         ShownSequence = frame.Sequence;
         if (recreate) OnPropertyChanged(nameof(Source));
+    }
+
+    private static void ApplyOverexposureHighlight(Frame frame, byte[] source, byte[] destination, int destinationStride)
+    {
+        int sourceBytesPerPixel = frame.Format switch
+        {
+            Core.PixelFormat.Bgr32 => 4,
+            Core.PixelFormat.Bgr24 => 3,
+            Core.PixelFormat.Gray8 => 1,
+            _ => 4,
+        };
+        for (int y = 0; y < frame.Height; y++)
+        {
+            int sourceRow = y * frame.Stride;
+            int destinationRow = y * destinationStride;
+            for (int x = 0; x < frame.Width; x++)
+            {
+                int si = sourceRow + x * sourceBytesPerPixel;
+                byte b, g, r;
+                if (frame.Format == Core.PixelFormat.Gray8)
+                    b = g = r = source[si];
+                else
+                {
+                    b = source[si]; g = source[si + 1]; r = source[si + 2];
+                }
+                bool clipped = b > 252 || g > 252 || r > 252;
+                int di = destinationRow + x * 4;
+                if (clipped)
+                {
+                    destination[di] = (byte)(b / 4);
+                    destination[di + 1] = (byte)(g / 4);
+                    destination[di + 2] = (byte)(128 + r / 2);
+                }
+                else
+                {
+                    destination[di] = b;
+                    destination[di + 1] = g;
+                    destination[di + 2] = r;
+                }
+                destination[di + 3] = 255;
+            }
+        }
     }
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>

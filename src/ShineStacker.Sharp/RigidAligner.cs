@@ -28,11 +28,14 @@ internal static class RigidAligner
     public static int ReferenceIndex(int frameCount) => frameCount / 2;
 
     /// <summary>Returns aligned frames in the original order. Failed frames are omitted (null).</summary>
-    public static Mat?[] AlignAll(IReadOnlyList<Mat> frames, Action<int, int> report, CancellationToken cancellationToken)
+    public static Mat?[] AlignAll(IReadOnlyList<Mat> frames, Action<int, int> report, CancellationToken cancellationToken,
+        out IReadOnlyList<ShineFrameDisplacement> displacements)
     {
         int count = frames.Count;
         int reference = ReferenceIndex(count);
         var aligned = new Mat?[count];
+        var frameDisplacements = new ShineFrameDisplacement?[count];
+        frameDisplacements[reference] = new ShineFrameDisplacement(reference, 0, 0);
         try
         {
             aligned[reference] = frames[reference].Clone();
@@ -42,9 +45,12 @@ internal static class RigidAligner
         for (int index = reference + 1; index < count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            aligned[index] = TryAlign(aligned[last]!, frames[index]);
+            aligned[index] = TryAlign(aligned[last]!, frames[index], out Point2f? displacement);
             if (aligned[index] is not null)
+            {
+                frameDisplacements[index] = new ShineFrameDisplacement(index, displacement!.Value.X, displacement.Value.Y);
                 last = index;
+            }
             report(index - reference + 1, count);
         }
 
@@ -52,12 +58,16 @@ internal static class RigidAligner
         for (int index = reference - 1; index >= 0; index--)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            aligned[index] = TryAlign(aligned[last]!, frames[index]);
+            aligned[index] = TryAlign(aligned[last]!, frames[index], out Point2f? displacement);
             if (aligned[index] is not null)
+            {
+                frameDisplacements[index] = new ShineFrameDisplacement(index, displacement!.Value.X, displacement.Value.Y);
                 last = index;
+            }
             report(count - index, count);
         }
 
+            displacements = frameDisplacements.Where(item => item is not null).Select(item => item!).ToArray();
             return aligned;
         }
         catch
@@ -68,14 +78,20 @@ internal static class RigidAligner
         }
     }
 
-    private static Mat? TryAlign(Mat reference, Mat moving)
+    private static Mat? TryAlign(Mat reference, Mat moving, out Point2f? displacement)
     {
+        displacement = null;
         Mat? matrix = Estimate(reference, moving, useSift: false);
         matrix ??= Estimate(reference, moving, useSift: true);
         try
         {
             if (matrix is null || !IsAcceptable(matrix, reference.Width, reference.Height))
                 return null;
+            double centerX = (moving.Width - 1) * 0.5;
+            double centerY = (moving.Height - 1) * 0.5;
+            double mappedX = matrix.At<double>(0, 0) * centerX + matrix.At<double>(0, 1) * centerY + matrix.At<double>(0, 2);
+            double mappedY = matrix.At<double>(1, 0) * centerX + matrix.At<double>(1, 1) * centerY + matrix.At<double>(1, 2);
+            displacement = new Point2f((float)(mappedX - centerX), (float)(mappedY - centerY));
             return WarpReplicateBlur(moving, matrix, reference.Width, reference.Height);
         }
         finally

@@ -63,6 +63,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _preferencesOwnerId = identity.Id;
         _logger = logger;
         _preferences = AppPreferences.Load(identity.Id, importLegacySettings: identity.Role == AccessRole.Admin);
+        LoadRecentFiles();
         _calibrationService.ReplaceRecords(CalibrationStore.Load());
         foreach (double magnification in _preferences.FrontLensMagnifications)
             FrontLensMagnifications.Add(magnification);
@@ -75,6 +76,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _session.Settings.OutputDirectory = _preferences.VideoDirectory;
         _session.Settings.VideoResolution = _preferences.VideoResolution;
         _session.Settings.PhotoResolution = _preferences.PhotoResolution;
+        _selectedPhotoResolution = _preferences.PhotoResolution;
         _session.SetOrientation(SavedCameraOrientation());
         _session.CameraFaulted += OnCameraFaulted;
         _session.CameraReconnected += OnCameraReconnected;
@@ -94,7 +96,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         WorkspaceTabs[0].PropertyChanged += OnTrackedViewportTabPropertyChanged;
         RefreshMeasurementResultRows();
         Codecs = [.. Enum.GetValues<VideoCodec>().Select(c => new CodecItem(c, c.DisplayName()))];
-        _selectedCodec = Codecs.First(c => c.Codec == session.Settings.Codec);
+        _selectedCodec = Codecs.First(c => c.Codec == _preferences.RecordingCodec);
+        _fpsText = _preferences.RecordingFps.ToString("0.##", CultureInfo.InvariantCulture);
+        _session.Settings.Codec = _selectedCodec.Codec;
+        _session.Settings.RecordFps = _preferences.RecordingFps;
         _outputDirectory = _preferences.VideoDirectory;
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => Tick(), Dispatcher.CurrentDispatcher);
         _timer.Start();
@@ -105,6 +110,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public FramePresenter Presenter { get; }
     public ObservableCollection<WorkspaceTab> WorkspaceTabs { get; } = [];
+    public ObservableCollection<RecentFileEntry> RecentFiles { get; } = [];
+    public bool HasRecentFiles => RecentFiles.Count > 0;
     public ObservableCollection<CameraInfo> Cameras { get; } = [];
     public ObservableCollection<Resolution> Resolutions { get; } = [];
     public ObservableCollection<int> PreviewMagnifications { get; } = [];
@@ -130,6 +137,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _fpsText = "0";
     [ObservableProperty] private string _status = "Камера не открыта";
     [ObservableProperty] private string _frameInfo = "";
+    [ObservableProperty] private Resolution? _selectedPhotoResolution;
     [ObservableProperty] private string? _warning;
     [ObservableProperty] private string _recordInfo = "";
 
@@ -139,6 +147,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private double _brightness;
     [ObservableProperty] private double _contrast = 100;
     [ObservableProperty] private double _gamma = 1;
+    [ObservableProperty] private double _specularSuppressionStrength;
     [ObservableProperty] private double _exposureMs;
     [ObservableProperty] private double _exposureSliderValue;
     [ObservableProperty] private double _exposureMinMs;
@@ -149,20 +158,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _gainSupported;
     [ObservableProperty] private bool _whiteBalanceSupported;
     [ObservableProperty] private bool _whiteBalanceChecked;
+    [ObservableProperty] private bool _overexposureHighlightEnabled;
+    [ObservableProperty] private string _whiteBalanceRunStatus = "Не запускался";
+    [ObservableProperty] private bool _cameraTestOverlayVisible;
+    [ObservableProperty] private bool _glareSuppressionEnabled;
+    [ObservableProperty] private bool _deleteEdfAllSessions;
 
     public bool IsOpen => _session.Camera is not null;
+    public string SampleDescription
+    {
+        get => (SelectedWorkspaceTab as SnapshotTab)?.Metadata?.SampleDescription ?? string.Empty;
+        set
+        {
+            if (SelectedWorkspaceTab is not SnapshotTab snapshot) return;
+            string description = value ?? string.Empty;
+            ImageDocumentMetadata metadata = snapshot.Metadata ?? CreateImageDocumentMetadata(
+                snapshot.Path, snapshot, snapshot.Image.PixelWidth, snapshot.Image.PixelHeight, frame: null);
+            if (string.Equals(metadata.SampleDescription, description, StringComparison.Ordinal)) return;
+            metadata.SampleDescription = description;
+            snapshot.Metadata = metadata;
+            try { ImageSidecarStore.Save(snapshot.Path, metadata); }
+            catch (Exception ex) { Warning = "Не удалось сохранить описание образца: " + ex.Message; }
+            OnPropertyChanged();
+        }
+    }
+    public bool CanGenerateMeasurementReport => SelectedWorkspaceTab is SnapshotTab && HasMeasurementResults;
+    public string WhiteBalanceSupportText => WhiteBalanceSupported ? "Да" : "Нет";
     public bool IsStereoMicroscope => true;
     public bool IsRecording => _session.IsRecording;
-    public bool CanChangeCamera => !IsRecording && !IsEdfCapturing && !IsEdfSaving;
-    public bool CanChangeCameraOrientation => !IsRecording && !IsEdfCapturing && !IsEdfSaving;
-    public bool CanChangeResolution => IsOpen && !IsRecording && !IsEdfCapturing && !IsEdfSaving;
-    public bool CanOpenEdfSettings => IsOpen;
+    public bool CanChangeCamera => !IsRecording && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing && !IsEdfSaving;
+    public bool CanChangeCameraOrientation => !IsRecording && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing && !IsEdfSaving;
+    public bool CanChangeResolution => IsOpen && !IsRecording && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing && !IsEdfSaving;
+    public bool CanChangeCameraControls => IsOpen && !IsHdrCapturing && !IsEdfCapturing && !IsEdfCountdownActive && !IsEdfSaving;
+    public bool CanOpenEdfSettings => IsOpen && !IsEdfCountdownActive && !IsHdrCapturing;
     public string ExposureDisplayText => FormatExposure(ExposureMs);
     public string ToneLabel => $"Тон, °: {Tone:0}";
     public string SaturationLabel => $"Насыщенность, %: {Saturation:0}";
     public string BrightnessLabel => $"Яркость: {Brightness:0}";
     public string ContrastLabel => $"Контраст, %: {Contrast:0}";
     public string GammaLabel => $"Гамма-коррекция: {Gamma:0.0}";
+    public string SpecularSuppressionLabel => $"Подавление бликов: {SpecularSuppressionStrength:0.00}";
     public bool IsSnapshotSelected => SelectedWorkspaceTab is SnapshotTab;
     public MeasurementToolKind ActiveMeasurementTool =>
         IsLineMeasurementMode ? MeasurementToolKind.Line :
@@ -412,12 +447,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanChangeResolution));
         OnPropertyChanged(nameof(CanOpenEdfSettings));
         OnPropertyChanged(nameof(CanChangeCamera));
+        OnPropertyChanged(nameof(CanChangeCameraControls));
         OpenCommand.NotifyCanExecuteChanged();
         CloseCommand.NotifyCanExecuteChanged();
         ToggleEdfCaptureCommand.NotifyCanExecuteChanged();
         PreprocessEdfCommand.NotifyCanExecuteChanged();
         ToggleRecordCommand.NotifyCanExecuteChanged();
         SnapshotCommand.NotifyCanExecuteChanged();
+        CaptureHdrCommand.NotifyCanExecuteChanged();
         NotifyCalibrationState();
     }
 
@@ -483,6 +520,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         _timer.Stop();
+        _edfCountdownCancellation?.Cancel();
         StopEdfCapture("EDF-захват остановлен при закрытии приложения.");
         try { _edfSaveTask?.GetAwaiter().GetResult(); }
         catch { /* сохранение уже сообщило об ошибке или приложение закрывается */ }

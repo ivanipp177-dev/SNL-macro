@@ -32,6 +32,7 @@ namespace MicroLab.App;
 public sealed partial class MainViewModel
 {
     private readonly object _edfCaptureGate = new();
+    private CancellationTokenSource? _edfCountdownCancellation;
     private TimeSpan _edfCaptureInterval = TimeSpan.FromMilliseconds(EdfCaptureProfile.DefaultLowIntervalMs);
     private int _edfCaptureMaxFrames = EdfCaptureProfile.DefaultLowFrames;
     private readonly List<EdfFrameData> _edfCapturedFrames = [];
@@ -40,6 +41,15 @@ public sealed partial class MainViewModel
     private long _edfBufferedBytes;
     private long _edfLastSequence = -1;
     private DateTimeOffset _edfLastCapturedAt = DateTimeOffset.MinValue;
+    private bool _edfGlareFusionActive;
+    private bool _edfSkipNextExposureFrame;
+    private EdfCapturedFrame? _edfPendingBaseFrame;
+    private ICameraImageControls? _edfExposureControls;
+    private bool _edfPreviousAutoExposure;
+    private uint _edfPreviousExposureUs;
+    private uint _edfBaseExposureUs;
+    private uint _edfShortExposureUs;
+    private ushort _edfFixedGain;
     private int _edfZoomMagnification;
     private double _edfFrontLensMagnification = 1.0;
     private CalibrationScale? _edfCaptureCalibrationScale;
@@ -48,12 +58,20 @@ public sealed partial class MainViewModel
     private string _edfCaptureCameraName = string.Empty;
     private bool _edfCaptureActive;
     private Task? _edfSaveTask;
+    private sealed record HdrCapturedFrame(int Width, int Height, MicroLab.Core.PixelFormat Format,
+        int Stride, int GainPercent, uint ExposureTimeUs, byte[] Pixels, DateTimeOffset Timestamp);
+    private sealed record EdfCapturedFrame(int Width, int Height, MicroLab.Core.PixelFormat Format,
+        int Stride, long Sequence, DateTimeOffset Timestamp, byte[] Pixels);
 
     [ObservableProperty] private bool _isEdfCapturing;
+    [ObservableProperty] private bool _isEdfCountdownActive;
+    [ObservableProperty] private int _edfCountdownValue;
     [ObservableProperty] private int _edfCapturedFrameCount;
     [ObservableProperty] private bool _isEdfPreprocessing;
     [ObservableProperty] private bool _isEdfSaving;
+    [ObservableProperty] private bool _isHdrCapturing;
     [ObservableProperty] private bool _excludeCoincidentEdfFrames;
+    [ObservableProperty] private bool _isEdfDisplacementCurveVisible;
 
     partial void OnExcludeCoincidentEdfFramesChanged(bool value)
     {
@@ -66,10 +84,13 @@ public sealed partial class MainViewModel
 
     public string EdfCaptureButtonText => IsEdfSaving
         ? "Сохраняю…"
+        : IsEdfCountdownActive ? $"Отмена EDF ({EdfCountdownValue})"
         : IsEdfCapturing ? $"Стоп EDF ({EdfCapturedFrameCount})"
         : EdfCapturedFrameCount > 0 ? $"EDF ({EdfCapturedFrameCount})" : "EDF";
     public string EdfCaptureButtonToolTip => IsEdfSaving
         ? "Идёт автоматическое сохранение исходного EDF-стека в папку сеансов."
+        : IsEdfCountdownActive
+        ? "Отменить обратный отсчёт и не начинать EDF-захват."
         : IsEdfCapturing
         ? "Остановить захват кадров; после остановки массив будет автоматически сохранён."
         : EdfCapturedFrameCount > 0
@@ -78,12 +99,21 @@ public sealed partial class MainViewModel
     public string EdfPreprocessButtonText => IsEdfPreprocessing
         ? "Стекинг…"
         : EdfCapturedFrameCount > 0 ? $"Стекинг ({EdfCapturedFrameCount})" : "Стекинг EDF";
+    public bool IsEdfHudVisible => IsEdfCountdownActive || IsEdfCapturing || EdfCapturedFrameCount > 0;
+    public string EdfHudText => IsEdfCountdownActive
+        ? $"EDF через {EdfCountdownValue}"
+        : $"{EdfCapturedFrameCount}/{_edfCaptureMaxFrames}";
+    public double EdfHudFontSize => IsEdfCountdownActive ? 48 : 32;
+    public double EdfCaptureProgress => _edfCaptureMaxFrames <= 0
+        ? 0
+        : Math.Clamp(EdfCapturedFrameCount * 100.0 / _edfCaptureMaxFrames, 0, 100);
+    public string HdrCaptureButtonText => IsHdrCapturing ? "HDR…" : "HDR";
     public IReadOnlyList<EdfFrameData> EdfCapturedFrames
     {
         get { lock (_edfCaptureGate) return _edfCapturedFrames.ToArray(); }
     }
 
-    private bool CanOpen() => SelectedCamera is not null && !IsRecording && !IsEdfCapturing && !IsEdfSaving;
+    private bool CanOpen() => SelectedCamera is not null && !IsRecording && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing && !IsEdfSaving;
 
     [RelayCommand(CanExecute = nameof(CanOpen))]
     private void Open()
@@ -102,12 +132,15 @@ public sealed partial class MainViewModel
             foreach (var r in cam.Info.Resolutions.Distinct().OrderBy(r => r.Area).ThenBy(r => r.Width))
                 Resolutions.Add(r);
             SelectedResolution = cam.CurrentResolution;
+            SelectedPhotoResolution = ResolvePhotoResolution(cam.Info, _preferences.PhotoResolution) ?? cam.CurrentResolution;
+            _session.Settings.PhotoResolution = SelectedPhotoResolution;
             _session.Settings.VideoResolution = cam.CurrentResolution;
             _syncing = false;
             Warning = _session.MinResolutionSupported
                 ? (Ffmpeg.IsAvailable ? null : Warning)
                 : $"Камера не поддерживает {_session.Settings.MinWidth}x{_session.Settings.MinHeight}; показаны все разрешения.";
             cam.ExposureChanged += OnExposureChanged;
+            WhiteBalanceRunStatus = "На этой камере ещё не запускался";
             LoadControls();
             ApplySavedEdfResolutionDefault();
             ApplyStartupCameraControls();
@@ -127,11 +160,12 @@ public sealed partial class MainViewModel
         NotifyState();
     }
 
-    private bool CanClose() => IsOpen;
+    private bool CanClose() => IsOpen && !IsEdfCountdownActive && !IsHdrCapturing;
 
     [RelayCommand(CanExecute = nameof(CanClose))]
     private void Close()
     {
+        if (IsEdfCountdownActive) _edfCountdownCancellation?.Cancel();
         StopEdfCapture("EDF-захват остановлен при закрытии камеры.");
         Presenter.Attach(null);
         RecordSessionEvent("camera", "Камера закрыта оператором.");
@@ -141,6 +175,22 @@ public sealed partial class MainViewModel
         FrameInfo = "";
         RecordInfo = "";
         NotifyState();
+    }
+
+    partial void OnSelectedPhotoResolutionChanged(Resolution? value)
+    {
+        if (_syncing || value is null) return;
+        _session.Settings.PhotoResolution = value;
+        _preferences.PhotoResolution = value;
+        _preferences.Save();
+    }
+
+    private static Resolution? ResolvePhotoResolution(CameraInfo info, Resolution? preferred)
+    {
+        if (preferred is not { } selected) return null;
+        var match = info.Resolutions.FirstOrDefault(r => r.Index == selected.Index &&
+            r.Width == selected.Width && r.Height == selected.Height);
+        return match.Width > 0 && match.Height > 0 ? match : null;
     }
 
     partial void OnSelectedResolutionChanged(Resolution? value)
@@ -226,6 +276,14 @@ public sealed partial class MainViewModel
         ApplyColorAdjustment();
     }
 
+    partial void OnSpecularSuppressionStrengthChanged(double value)
+    {
+        OnPropertyChanged(nameof(SpecularSuppressionLabel));
+        float strength = (float)Math.Clamp(value, 0, 0.8);
+        Presenter.SetSpecularSuppressionStrength(strength);
+        RefreshSelectedSnapshotColorAdjustment();
+    }
+
     private ColorAdjustment CurrentColorAdjustment => new(Tone, Saturation, Brightness, Contrast, Gamma);
 
     private void ApplyColorAdjustment()
@@ -239,7 +297,7 @@ public sealed partial class MainViewModel
     {
         if (SelectedWorkspaceTab is not SnapshotTab snapshot) return;
         snapshot.DisplayImage = ColorAdjustmentProcessor.TransformBitmapSource(
-            snapshot.Image, adjustment ?? CurrentColorAdjustment);
+            snapshot.Image, adjustment ?? CurrentColorAdjustment, (float)Math.Clamp(SpecularSuppressionStrength, 0, 0.8));
     }
 
     partial void OnExposureSliderValueChanged(double value)
@@ -273,10 +331,33 @@ public sealed partial class MainViewModel
 
     private static string FormatExposure(double milliseconds) => CameraExposureScale.Format(milliseconds);
 
+    partial void OnWhiteBalanceSupportedChanged(bool value) =>
+        OnPropertyChanged(nameof(WhiteBalanceSupportText));
+
+    partial void OnOverexposureHighlightEnabledChanged(bool value) =>
+        Presenter.SetOverexposureHighlight(value);
+
     partial void OnWhiteBalanceCheckedChanged(bool value)
     {
-        if (!_syncing && value && _session.Camera?.Controls is { SupportsWhiteBalance: true } controls)
+        if (_syncing || !value) return;
+        var camera = _session.Camera;
+        if (camera?.Controls is not { SupportsWhiteBalance: true } controls)
+        {
+            WhiteBalanceRunStatus = "Не запущен: камера не поддерживает авто-ББ";
+            return;
+        }
+
+        try
+        {
             controls.WhiteBalanceOnce();
+            WhiteBalanceRunStatus = "Вызов AwbOnce отправлен; камера не сообщает, применён ли результат";
+            _logger?.LogInformation("One-shot white balance requested for camera {CameraName}", camera.Info.Name);
+        }
+        catch (Exception ex)
+        {
+            WhiteBalanceRunStatus = "Ошибка запуска авто-ББ: " + ex.Message;
+            _logger?.LogWarning(ex, "One-shot white balance failed");
+        }
     }
 
     partial void OnGainChanged(double value)
@@ -285,7 +366,7 @@ public sealed partial class MainViewModel
         c.Gain = (ushort)Math.Round(value);
     }
 
-    private bool CanRecord() => IsOpen && (IsRecording || (!IsEdfCapturing && !IsEdfPreprocessing && !IsEdfSaving && Ffmpeg.IsAvailable));
+    private bool CanRecord() => IsOpen && (IsRecording || (!IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing && !IsEdfPreprocessing && !IsEdfSaving && Ffmpeg.IsAvailable));
 
     [RelayCommand(CanExecute = nameof(CanRecord))]
     private void ToggleRecord()
@@ -305,17 +386,175 @@ public sealed partial class MainViewModel
         NotifyState();
     }
 
-    private bool CanSnapshot() => IsOpen && !IsEdfCapturing;
+    private bool CanSnapshot() => IsOpen && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing;
 
     [RelayCommand(CanExecute = nameof(CanSnapshot))]
     private void Snapshot() => SaveCurrentFrame();
 
-    private bool CanToggleEdfCapture() => IsOpen &&
-        (IsEdfCapturing || (!IsRecording && !IsEdfPreprocessing && !IsEdfSaving));
+    private bool CanCaptureHdr()
+    {
+        if (!IsOpen || IsHdrCapturing || IsRecording || IsEdfCapturing || IsEdfCountdownActive ||
+            IsEdfPreprocessing || IsEdfSaving) return false;
+        ICameraImageControls? controls = _session.Camera?.Controls;
+        return controls is not null && controls.ExposureTimeRange.Max > 0;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCaptureHdr))]
+    private async Task CaptureHdr()
+    {
+        ICamera? camera = _session.Camera;
+        ICameraImageControls? controls = camera?.Controls;
+        if (camera is null || controls is null)
+        {
+            Warning = "HDR требует открытой камеры с ручным управлением выдержкой.";
+            return;
+        }
+
+        Warning = null;
+        bool previousAutoExposure = controls.AutoExposure;
+        uint previousExposureUs = controls.ExposureTimeUs;
+        ushort previousGain = controls.Gain;
+        (uint Min, uint Max) exposureRange = controls.ExposureTimeRange;
+        if (exposureRange.Max < exposureRange.Min || exposureRange.Max == 0)
+        {
+            Warning = "Камера не сообщает допустимый диапазон выдержки для HDR.";
+            return;
+        }
+        uint minExposureUs = Math.Max(1u, exposureRange.Min);
+        uint baseExposureUs = Math.Clamp(previousExposureUs, minExposureUs, exposureRange.Max);
+        uint shortExposureUs = (uint)Math.Clamp(Math.Round(baseExposureUs / 4.0), minExposureUs, exposureRange.Max);
+        uint[] exposures = new[] { shortExposureUs, baseExposureUs }.Distinct().ToArray();
+        if (exposures.Length < 2)
+        {
+            Warning = "Текущая выдержка слишком близка к нижнему пределу камеры: нельзя получить кадр с выдержкой 1/4×.";
+            return;
+        }
+        ushort fixedGain = previousGain;
+
+        IsHdrCapturing = true;
+        RefreshEdfCaptureState();
+        var captured = new List<HdrCapturedFrame>(exposures.Length);
+        try
+        {
+            controls.AutoExposure = false;
+            _syncing = true;
+            AutoExposure = false;
+            _syncing = false;
+
+            for (int index = 0; index < exposures.Length; index++)
+            {
+                uint exposureUs = exposures[index];
+                controls.ExposureTimeUs = exposureUs;
+                _syncing = true;
+                ExposureMs = exposureUs / 1000.0;
+                ExposureSliderValue = ExposureToSlider(ExposureMs, ExposureMinMs, ExposureMaxMs);
+                _syncing = false;
+                Status = $"HDR: кадр {index + 1}/{exposures.Length}, выдержка {exposureUs / 1000.0:0.###} мс, усиление {fixedGain}%…";
+                await Task.Delay(250);
+                HdrCapturedFrame frame = await Task.Run(() => CaptureHdrSourceFrame(fixedGain, exposureUs));
+                if (captured.Count > 0 && (frame.Width != captured[0].Width || frame.Height != captured[0].Height ||
+                                           frame.Format != captured[0].Format))
+                    throw new InvalidOperationException("Разрешение или формат кадров изменился во время HDR-съёмки.");
+                captured.Add(frame);
+            }
+
+            HdrFusionResult result = await Task.Run(() => HdrExposureFusion.Merge(captured.Select(frame =>
+                new HdrExposureFrame(frame.Width, frame.Height, frame.Format, frame.Stride,
+                    frame.GainPercent, frame.ExposureTimeUs, frame.Pixels)).ToArray()));
+            BitmapSource bitmap = CreateHdrBitmap(result);
+            bitmap.Freeze();
+            HdrCapturedFrame source = captured[exposures.Length / 2];
+            CalibrationLookup calibration = FindCalibrationLookup(result.Width, result.Height,
+                CurrentObjectiveMagnification, null, camera.Info.Id);
+            string path = Path.GetFullPath(Path.Combine(ActiveCaptureDirectory(),
+                $"HDR_Result_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png"));
+            var metadata = new ImageDocumentMetadata
+            {
+                ImageWidth = result.Width,
+                ImageHeight = result.Height,
+                ObjectiveMagnification = CurrentObjectiveMagnification,
+                MicrometersPerPixelX = calibration.Scale?.MicrometersPerPixelX,
+                MicrometersPerPixelY = calibration.Scale?.MicrometersPerPixelY,
+                CalibrationScaleIsAuthoritative = true,
+                CalibrationKey = calibration.Key,
+                Camera = new CameraSettingsSnapshot(SelectedCamera?.Provider, camera.Info.Id, camera.Info.Name,
+                    source.Width, source.Height, source.Format, source.Timestamp, false,
+                    baseExposureUs / 1000.0, fixedGain),
+            };
+            string exposureLabel = string.Join(" / ", exposures.Select(value =>
+                $"{(value / 1000.0).ToString("0.###", CultureInfo.CurrentCulture)} мс"));
+            var tab = new SnapshotTab(path, bitmap, metadata)
+            {
+                ProcessingSummary = $"HDR для подавления бликов: выдержки {exposureLabel}; усиление не менялось ({fixedGain}%). " +
+                    "Результат получен локальным слиянием двух кадров.",
+            };
+            WorkspaceTabs.Add(tab);
+            SelectedWorkspaceTab = tab;
+            OnPropertyChanged(nameof(SelectedImageInfo));
+            Status = $"HDR готов: выдержки {exposureLabel}, усиление {fixedGain}%.";
+            RecordSessionEvent("hdr", Status);
+        }
+        catch (Exception ex)
+        {
+            Warning = "HDR-съёмка не завершена: " + ex.Message;
+            Status = Warning;
+        }
+        finally
+        {
+            try
+            {
+                if (ReferenceEquals(_session.Camera, camera))
+                {
+                    controls.Gain = previousGain;
+                    controls.ExposureTimeUs = previousExposureUs;
+                    controls.AutoExposure = previousAutoExposure;
+                    LoadControls();
+                }
+            }
+            catch (Exception ex)
+            {
+                Warning = "HDR завершён, но исходные настройки камеры не восстановлены: " + ex.Message;
+            }
+            _syncing = false;
+            IsHdrCapturing = false;
+            RefreshEdfCaptureState();
+        }
+    }
+
+    private HdrCapturedFrame CaptureHdrSourceFrame(ushort gain, uint exposureUs)
+    {
+        using FrameLease lease = _session.CapturePhotoFrame();
+        Frame frame = lease.Frame;
+        int bytes = checked(frame.Stride * frame.Height);
+        var pixels = new byte[bytes];
+        Buffer.BlockCopy(frame.Data, 0, pixels, 0, bytes);
+        return new HdrCapturedFrame(frame.Width, frame.Height, frame.Format,
+            frame.Stride, gain, exposureUs, pixels, frame.Timestamp);
+    }
+
+    private static BitmapSource CreateHdrBitmap(HdrFusionResult result)
+    {
+        System.Windows.Media.PixelFormat format = result.Format switch
+        {
+            MicroLab.Core.PixelFormat.Gray8 => System.Windows.Media.PixelFormats.Gray8,
+            MicroLab.Core.PixelFormat.Bgr24 => System.Windows.Media.PixelFormats.Bgr24,
+            _ => System.Windows.Media.PixelFormats.Bgr32,
+        };
+        return BitmapSource.Create(result.Width, result.Height, 96, 96, format,
+            null, result.Pixels, result.Stride);
+    }
+
+    private bool CanToggleEdfCapture() => IsOpen && !IsHdrCapturing &&
+        (IsEdfCapturing || IsEdfCountdownActive || (!IsRecording && !IsEdfPreprocessing && !IsEdfSaving));
 
     [RelayCommand(CanExecute = nameof(CanToggleEdfCapture))]
     private void ToggleEdfCapture()
     {
+        if (IsEdfCountdownActive)
+        {
+            _edfCountdownCancellation?.Cancel();
+            return;
+        }
         if (IsEdfCapturing)
         {
             StopEdfCapture();
@@ -329,10 +568,107 @@ public sealed partial class MainViewModel
             "Заменить EDF-буфер", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
 
+        _ = RunEdfCountdownAsync(camera, resolution);
+    }
+
+    private async Task RunEdfCountdownAsync(ICamera camera, Resolution resolution)
+    {
+        var cancellation = new CancellationTokenSource();
+        _edfCountdownCancellation = cancellation;
+        IsEdfCountdownActive = true;
+        OnPropertyChanged(nameof(IsEdfHudVisible));
+        OnPropertyChanged(nameof(EdfHudText));
+        OnPropertyChanged(nameof(EdfHudFontSize));
+        RefreshEdfCaptureState();
+
+        try
+        {
+            for (int value = _preferences.EdfCountdownCount; value >= 1; value--)
+            {
+                if (!ReferenceEquals(camera, _session.Camera) || camera.CurrentResolution != resolution)
+                {
+                    Status = "EDF-отсчёт отменён: камера или разрешение изменились.";
+                    return;
+                }
+                EdfCountdownValue = value;
+                OnPropertyChanged(nameof(EdfHudText));
+                OnPropertyChanged(nameof(EdfCaptureButtonText));
+                await Task.Delay(_preferences.EdfCountdownIntervalMs, cancellation.Token);
+            }
+
+            if (!ReferenceEquals(camera, _session.Camera) || camera.CurrentResolution != resolution)
+            {
+                Status = "EDF-отсчёт отменён: камера или разрешение изменились.";
+                return;
+            }
+
+            IsEdfCountdownActive = false;
+            EdfCountdownValue = 0;
+            OnPropertyChanged(nameof(IsEdfHudVisible));
+            OnPropertyChanged(nameof(EdfHudText));
+            StartEdfCapture(camera, resolution);
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Запуск EDF отменён.";
+        }
+        catch (Exception ex)
+        {
+            Warning = "Не удалось начать EDF-захват: " + ex.Message;
+            Status = Warning;
+        }
+        finally
+        {
+            IsEdfCountdownActive = false;
+            EdfCountdownValue = 0;
+            if (ReferenceEquals(_edfCountdownCancellation, cancellation))
+                _edfCountdownCancellation = null;
+            cancellation.Dispose();
+            OnPropertyChanged(nameof(IsEdfHudVisible));
+            OnPropertyChanged(nameof(EdfHudText));
+            RefreshEdfCaptureState();
+        }
+    }
+
+    private void StartEdfCapture(ICamera camera, Resolution resolution)
+    {
         bool highResolution = EdfCaptureProfile.IsHighResolution(resolution.Width, resolution.Height, camera.Info.Resolutions);
         int maxFrames = highResolution ? _preferences.EdfMaxFramesHigh : _preferences.EdfMaxFramesLow;
         int intervalMs = highResolution ? _preferences.EdfIntervalHighMs : _preferences.EdfIntervalLowMs;
         string resolutionClass = highResolution ? "высокое" : "низкое";
+        _edfGlareFusionActive = GlareSuppressionEnabled;
+        _edfSkipNextExposureFrame = false;
+        _edfPendingBaseFrame = null;
+        if (_edfGlareFusionActive)
+        {
+            ICameraImageControls? controls = camera.Controls;
+            if (controls is null || controls.ExposureTimeRange.Max == 0)
+                throw new InvalidOperationException("Подавление бликов в EDF требует камеры с ручной выдержкой.");
+            _edfExposureControls = controls;
+            _edfPreviousAutoExposure = controls.AutoExposure;
+            _edfPreviousExposureUs = controls.ExposureTimeUs;
+            _edfBaseExposureUs = Math.Clamp(_edfPreviousExposureUs,
+                Math.Max(1u, controls.ExposureTimeRange.Min), controls.ExposureTimeRange.Max);
+            _edfShortExposureUs = (uint)Math.Clamp(Math.Round(_edfBaseExposureUs / 4.0),
+                Math.Max(1u, controls.ExposureTimeRange.Min), controls.ExposureTimeRange.Max);
+            if (_edfShortExposureUs >= _edfBaseExposureUs)
+            {
+                _edfExposureControls = null;
+                throw new InvalidOperationException("Текущая выдержка слишком мала для короткого кадра 1/4×.");
+            }
+            _edfFixedGain = controls.Gain;
+            controls.AutoExposure = false;
+            controls.ExposureTimeUs = _edfBaseExposureUs;
+            _syncing = true;
+            AutoExposure = false;
+            ExposureMs = _edfBaseExposureUs / 1000.0;
+            ExposureSliderValue = ExposureToSlider(ExposureMs, ExposureMinMs, ExposureMaxMs);
+            _syncing = false;
+        }
+        else
+        {
+            _edfExposureControls = null;
+        }
 
         CalibrationLookup captureCalibration = FindCalibrationLookup(
             resolution.Width, resolution.Height, CurrentObjectiveMagnification, null, camera.Info.Id);
@@ -364,9 +700,15 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(LastEdfStackPath));
         OnPropertyChanged(nameof(LastEdfPreprocessingReport));
         OnPropertyChanged(nameof(LastEdfStackedImage));
+        OnPropertyChanged(nameof(IsEdfHudVisible));
+        OnPropertyChanged(nameof(EdfHudText));
+        OnPropertyChanged(nameof(EdfCaptureProgress));
         OnPropertyChanged(nameof(EdfCapturedFrames));
         Status = $"EDF-захват начат: {resolution.Width}×{resolution.Height}, {resolutionClass} разрешение, " +
-            $"не больше {maxFrames} кадров, задержка {intervalMs} мс.";
+            $"не больше {maxFrames} кадров, задержка {intervalMs} мс." +
+            (_edfGlareFusionActive
+                ? $" Подавление бликов включено: на каждый кадр стека снимается пара {_edfBaseExposureUs / 1000.0:0.###}/{_edfShortExposureUs / 1000.0:0.###} мс при усилении {_edfFixedGain}%."
+                : string.Empty);
         if (_preferences.EdfShowDebugInfo)
             RecordSessionEvent("edf", Status);
         RefreshEdfCaptureState();
@@ -384,7 +726,7 @@ public sealed partial class MainViewModel
         return new ShineFrame(frame.Width, frame.Height, frame.Stride, format, frame.Pixels);
     }
 
-    private bool CanPreprocessEdf() => !IsEdfCapturing && !IsEdfSaving && !IsEdfPreprocessing && EdfCapturedFrameCount > 0;
+    private bool CanPreprocessEdf() => !IsHdrCapturing && !IsEdfCapturing && !IsEdfSaving && !IsEdfPreprocessing && EdfCapturedFrameCount > 0;
 
     [RelayCommand(CanExecute = nameof(CanPreprocessEdf))]
     private async Task PreprocessEdf()
@@ -438,6 +780,8 @@ public sealed partial class MainViewModel
                     result.Stride, result.Pixels, result.FrameCount, result.FramesUsed, result.ReferenceFrameIndex)
                 {
                     MethodName = result.EngineName,
+                    Displacements = result.Displacements.Select(item =>
+                        new MicroLab.Imaging.EdfFrameDisplacement(item.FrameIndex, item.X, item.Y)).ToArray(),
                     StageTimings = result.StageTimings
                         .Select(timing => new EdfProcessingStageTiming(timing.Stage, timing.DurationMilliseconds))
                         .ToArray(),
@@ -535,6 +879,17 @@ public sealed partial class MainViewModel
             ProcessingStageTimings = _preferences.EdfShowDebugInfo ? result.StageTimings : [],
             ShowProcessingDetails = _preferences.EdfShowDebugInfo,
         };
+        if (IsEdfDisplacementCurveVisible && result.Displacements.Count > 1)
+        {
+            MeasurementPoint[] vertices = result.Displacements.OrderBy(item => item.FrameIndex)
+                .Select(item => new MeasurementPoint(
+                    (result.Width * 0.5 + item.X) / result.Width,
+                    (result.Height * 0.5 + item.Y) / result.Height)).ToArray();
+            tab.Measurements.Add(new PolylineMeasurement(Guid.NewGuid(), vertices, 0)
+            {
+                IsDisplacementCurve = true,
+            });
+        }
         WorkspaceTabs.Add(tab);
         SelectedWorkspaceTab = tab;
         OnPropertyChanged(nameof(SelectedImageInfo));
@@ -569,6 +924,20 @@ public sealed partial class MainViewModel
         }
 
         if (camera is not null) camera.FrameArrived -= OnEdfFrameArrived;
+        if (_edfExposureControls is { } exposureControls)
+        {
+            exposureControls.ExposureTimeUs = _edfPreviousExposureUs;
+            exposureControls.AutoExposure = _edfPreviousAutoExposure;
+            _syncing = true;
+            AutoExposure = _edfPreviousAutoExposure;
+            ExposureMs = _edfPreviousExposureUs / 1000.0;
+            ExposureSliderValue = ExposureToSlider(ExposureMs, ExposureMinMs, ExposureMaxMs);
+            Gain = _edfFixedGain;
+            _syncing = false;
+            _edfExposureControls = null;
+        }
+        _edfGlareFusionActive = false;
+        _edfPendingBaseFrame = null;
         IsEdfCapturing = false;
         EdfCapturedFrameCount = count;
         OnPropertyChanged(nameof(EdfCapturedFrames));
@@ -654,12 +1023,117 @@ public sealed partial class MainViewModel
         RefreshEdfCaptureState();
     }
 
+    private void OnEdfGlareFrameArrived(ICamera camera, Frame frame)
+    {
+        EdfCapturedFrame? baseFrame = null;
+        EdfCapturedFrame? shortFrame = null;
+        bool setShortExposure = false;
+        bool setBaseExposure = false;
+        lock (_edfCaptureGate)
+        {
+            if (!_edfCaptureActive || !ReferenceEquals(camera, _edfCaptureCamera)) return;
+            if (_edfCaptureResolution is not { } expected || frame.Width != expected.Width || frame.Height != expected.Height)
+                return;
+            if (_edfSkipNextExposureFrame)
+            {
+                _edfSkipNextExposureFrame = false;
+                return;
+            }
+            if (frame.Sequence == _edfLastSequence) return;
+
+            if (_edfPendingBaseFrame is null)
+            {
+                if (frame.Timestamp - _edfLastCapturedAt < _edfCaptureInterval) return;
+                int length = checked(frame.Stride * frame.Height);
+                byte[] pixels = new byte[length];
+                Buffer.BlockCopy(frame.Data, 0, pixels, 0, length);
+                _edfPendingBaseFrame = new EdfCapturedFrame(frame.Width, frame.Height, frame.Format,
+                    frame.Stride, frame.Sequence, frame.Timestamp, pixels);
+                _edfSkipNextExposureFrame = true;
+                setShortExposure = true;
+            }
+            else
+            {
+                baseFrame = _edfPendingBaseFrame;
+                int length = checked(frame.Stride * frame.Height);
+                byte[] pixels = new byte[length];
+                Buffer.BlockCopy(frame.Data, 0, pixels, 0, length);
+                shortFrame = new EdfCapturedFrame(frame.Width, frame.Height, frame.Format,
+                    frame.Stride, frame.Sequence, frame.Timestamp, pixels);
+                _edfPendingBaseFrame = null;
+                _edfSkipNextExposureFrame = true;
+                setBaseExposure = true;
+            }
+            _edfLastSequence = frame.Sequence;
+        }
+
+        if (setShortExposure)
+        {
+            if (_edfExposureControls is { } controls) controls.ExposureTimeUs = _edfShortExposureUs;
+            return;
+        }
+        if (setBaseExposure && _edfExposureControls is { } restoreControls)
+            restoreControls.ExposureTimeUs = _edfBaseExposureUs;
+        if (baseFrame is null || shortFrame is null) return;
+
+        try
+        {
+            HdrFusionResult merged = HdrExposureFusion.Merge([
+                new HdrExposureFrame(baseFrame.Width, baseFrame.Height, baseFrame.Format, baseFrame.Stride,
+                    _edfFixedGain, _edfBaseExposureUs, baseFrame.Pixels),
+                new HdrExposureFrame(shortFrame.Width, shortFrame.Height, shortFrame.Format, shortFrame.Stride,
+                    _edfFixedGain, _edfShortExposureUs, shortFrame.Pixels),
+            ]);
+            long byteCount = merged.Pixels.Length;
+            int capturedCount;
+            lock (_edfCaptureGate)
+            {
+                if (!_edfCaptureActive || !ReferenceEquals(camera, _edfCaptureCamera)) return;
+                var admission = EdfCaptureLimits.Admit(_edfBufferedBytes, byteCount,
+                    _edfCapturedFrames.Count, _edfCaptureMaxFrames);
+                if (!admission.Accept)
+                {
+                    App.Current.Dispatcher.BeginInvoke(() => StopEdfCapture(admission.StopReason));
+                    return;
+                }
+                _edfCapturedFrames.Add(new EdfFrameData(merged.Width, merged.Height, merged.Format,
+                    merged.Stride, shortFrame.Sequence, shortFrame.Timestamp, _edfZoomMagnification,
+                    _edfFrontLensMagnification, merged.Pixels));
+                _edfBufferedBytes += byteCount;
+                _edfLastCapturedAt = shortFrame.Timestamp;
+                capturedCount = _edfCapturedFrames.Count;
+            }
+            App.Current.Dispatcher.BeginInvoke(() =>
+            {
+                if (!IsEdfCapturing) return;
+                EdfCapturedFrameCount = capturedCount;
+                OnPropertyChanged(nameof(IsEdfHudVisible));
+                OnPropertyChanged(nameof(EdfHudText));
+                OnPropertyChanged(nameof(EdfCaptureProgress));
+                PreprocessEdfCommand.NotifyCanExecuteChanged();
+                OnPropertyChanged(nameof(EdfPreprocessButtonText));
+                OnPropertyChanged(nameof(EdfCapturedFrames));
+                OnPropertyChanged(nameof(EdfCaptureButtonText));
+                OnPropertyChanged(nameof(EdfCaptureButtonToolTip));
+            });
+        }
+        catch (Exception ex)
+        {
+            App.Current.Dispatcher.BeginInvoke(() => StopEdfCapture("EDF-захват остановлен: слияние пары экспозиций не удалось. " + ex.Message));
+        }
+    }
+
     private void OnEdfFrameArrived(object? sender, EventArgs e)
     {
         if (sender is not ICamera camera) return;
         using FrameLease? lease = camera.AcquireLatestFrame();
         if (lease is null) return;
         Frame frame = lease.Frame;
+        if (_edfGlareFusionActive)
+        {
+            OnEdfGlareFrameArrived(camera, frame);
+            return;
+        }
         bool stopForResolution = false;
         bool stopForMemory = false;
         bool ignoreStaleFrame = false;
@@ -727,6 +1201,9 @@ public sealed partial class MainViewModel
             {
                 if (!IsEdfCapturing) return;
                 EdfCapturedFrameCount = capturedCount;
+                OnPropertyChanged(nameof(IsEdfHudVisible));
+                OnPropertyChanged(nameof(EdfHudText));
+                OnPropertyChanged(nameof(EdfCaptureProgress));
                 PreprocessEdfCommand.NotifyCanExecuteChanged();
                 OnPropertyChanged(nameof(EdfPreprocessButtonText));
                 OnPropertyChanged(nameof(EdfCapturedFrames));
@@ -738,16 +1215,27 @@ public sealed partial class MainViewModel
 
     private void RefreshEdfCaptureState()
     {
+        DeleteEdfRawFilesCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(EdfCaptureButtonText));
         OnPropertyChanged(nameof(EdfCaptureButtonToolTip));
         OnPropertyChanged(nameof(EdfPreprocessButtonText));
+        OnPropertyChanged(nameof(IsEdfHudVisible));
+        OnPropertyChanged(nameof(EdfHudText));
+        OnPropertyChanged(nameof(EdfHudFontSize));
+        OnPropertyChanged(nameof(EdfCaptureProgress));
+        OnPropertyChanged(nameof(HdrCaptureButtonText));
         OnPropertyChanged(nameof(CanChangeResolution));
         OnPropertyChanged(nameof(CanChangeCamera));
+        OnPropertyChanged(nameof(CanChangeCameraOrientation));
+        OnPropertyChanged(nameof(CanChangeCameraControls));
+        OnPropertyChanged(nameof(CanOpenEdfSettings));
         ToggleEdfCaptureCommand.NotifyCanExecuteChanged();
         PreprocessEdfCommand.NotifyCanExecuteChanged();
         ToggleRecordCommand.NotifyCanExecuteChanged();
         SnapshotCommand.NotifyCanExecuteChanged();
+        CaptureHdrCommand.NotifyCanExecuteChanged();
         OpenCommand.NotifyCanExecuteChanged();
+        CloseCommand.NotifyCanExecuteChanged();
     }
 
     private void ApplySettings()
@@ -760,15 +1248,36 @@ public sealed partial class MainViewModel
             System.Globalization.CultureInfo.InvariantCulture, out var f) && f > 0 ? f : 0;
     }
 
-    private void Tick()
+    private void UpdateCurrentTabResolutionInfo()
     {
-        var cam = _session.Camera;
-        if (cam is null) return;
+        if (SelectedWorkspaceTab is SnapshotTab snapshot)
+        {
+            FrameInfo = $"Фото: {snapshot.Image.PixelWidth}×{snapshot.Image.PixelHeight} px";
+            return;
+        }
+        if (SelectedWorkspaceTab is not LivePreviewTab || _session.Camera is not { } cam)
+        {
+            FrameInfo = string.Empty;
+            return;
+        }
         var r = cam.CurrentResolution;
         string orientation = CameraOrientationMark(_session.Orientation);
         FrameInfo = string.IsNullOrEmpty(orientation)
-            ? $"{r?.Width}x{r?.Height}   {cam.MeasuredFps:0.0} к/с   кадров: {cam.TotalFrames}"
-            : $"{r?.Width}x{r?.Height}   {orientation}   {cam.MeasuredFps:0.0} к/с   кадров: {cam.TotalFrames}";
+            ? $"Видео: {r?.Width}×{r?.Height} px   {cam.MeasuredFps:0.0} к/с   кадров: {cam.TotalFrames}"
+            : $"Видео: {r?.Width}×{r?.Height} px   {orientation}   {cam.MeasuredFps:0.0} к/с   кадров: {cam.TotalFrames}";
+    }
+
+    private void Tick()
+    {
+        var cam = _session.Camera;
+        if (cam is null)
+        {
+            FrameInfo = SelectedWorkspaceTab is SnapshotTab snapshot
+                ? $"Фото: {snapshot.Image.PixelWidth}×{snapshot.Image.PixelHeight} px"
+                : string.Empty;
+            return;
+        }
+        UpdateCurrentTabResolutionInfo();
         NotifyCalibrationState();
         if (_session.Recorder is { } rec)
         {
@@ -827,6 +1336,8 @@ public sealed partial class MainViewModel
                 Resolutions.Add(resolution);
             SelectedCamera = e.Camera.Info;
             SelectedResolution = e.Camera.CurrentResolution;
+            SelectedPhotoResolution = ResolvePhotoResolution(e.Camera.Info, _preferences.PhotoResolution) ?? e.Camera.CurrentResolution;
+            _session.Settings.PhotoResolution = SelectedPhotoResolution;
             _syncing = false;
             LoadControls();
             ApplyStartupCameraControls();

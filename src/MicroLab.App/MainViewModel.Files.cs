@@ -23,8 +23,100 @@ using CalibrationRecordModel = MicroLab.Calibration.CalibrationRecord;
 
 namespace MicroLab.App;
 
+public sealed record RecentFileEntry(string FullPath, string DisplayName);
+
 public sealed partial class MainViewModel
 {
+    private void LoadRecentFiles()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in (_preferences.RecentFiles ?? []).Take(15))
+        {
+            try
+            {
+                string fullPath = Path.GetFullPath(path);
+                if (!File.Exists(fullPath) || !seen.Add(fullPath)) continue;
+                RecentFiles.Add(new RecentFileEntry(fullPath, Path.GetFileName(fullPath)));
+                if (RecentFiles.Count >= Math.Clamp(_preferences.MaximumRecentFiles, 1, 15)) break;
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                // Ignore invalid paths left by removed files or old settings.
+            }
+        }
+        _preferences.RecentFiles = RecentFiles.Select(item => item.FullPath).ToList();
+    }
+
+    private void AddRecentFile(string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        if (!File.Exists(fullPath)) return;
+        for (int i = RecentFiles.Count - 1; i >= 0; i--)
+            if (string.Equals(RecentFiles[i].FullPath, fullPath, StringComparison.OrdinalIgnoreCase))
+                RecentFiles.RemoveAt(i);
+        RecentFiles.Insert(0, new RecentFileEntry(fullPath, Path.GetFileName(fullPath)));
+        TrimRecentFilesToLimit();
+        PersistRecentFiles();
+    }
+
+    private void TrimRecentFilesToLimit()
+    {
+        int maximum = Math.Clamp(_preferences.MaximumRecentFiles, 1, 15);
+        while (RecentFiles.Count > maximum) RecentFiles.RemoveAt(RecentFiles.Count - 1);
+        OnPropertyChanged(nameof(HasRecentFiles));
+        _preferences.RecentFiles = RecentFiles.Select(item => item.FullPath).ToList();
+    }
+
+    private void PersistRecentFiles()
+    {
+        _preferences.RecentFiles = RecentFiles.Select(item => item.FullPath).ToList();
+        _preferences.Save();
+        OnPropertyChanged(nameof(HasRecentFiles));
+    }
+
+    [RelayCommand]
+    private void OpenRecentFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        if (!File.Exists(path))
+        {
+            RemoveRecentFile(path);
+            Status = "Недавний файл больше не найден: " + Path.GetFileName(path);
+            return;
+        }
+        try { OpenImage(path); }
+        catch (Exception ex)
+        {
+            Warning = "Не удалось открыть недавний файл: " + ex.Message;
+            Status = Warning;
+        }
+    }
+
+    private void RemoveRecentFile(string path)
+    {
+        for (int i = RecentFiles.Count - 1; i >= 0; i--)
+            if (string.Equals(RecentFiles[i].FullPath, path, StringComparison.OrdinalIgnoreCase))
+                RecentFiles.RemoveAt(i);
+        PersistRecentFiles();
+    }
+    public void OpenMarkdownReport(string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        MarkdownReportTab? open = WorkspaceTabs.OfType<MarkdownReportTab>()
+            .FirstOrDefault(tab => string.Equals(Path.GetFullPath(tab.Path), fullPath, StringComparison.OrdinalIgnoreCase));
+        if (open is not null)
+        {
+            SelectedWorkspaceTab = open;
+            Status = "Отчёт уже открыт: " + Path.GetFileName(fullPath);
+            return;
+        }
+        string markdown = File.ReadAllText(fullPath);
+        var reportTab = new MarkdownReportTab(fullPath, markdown);
+        WorkspaceTabs.Add(reportTab);
+        SelectedWorkspaceTab = reportTab;
+        Status = "Открыт отчёт: " + Path.GetFileName(fullPath);
+    }
+
     public void OpenImage(string path)
     {
         string fullPath = Path.GetFullPath(path);
@@ -33,6 +125,7 @@ public sealed partial class MainViewModel
         if (alreadyOpen is not null)
         {
             SelectedWorkspaceTab = alreadyOpen;
+            AddRecentFile(fullPath);
             Status = "Файл уже открыт: " + Path.GetFileName(fullPath);
             return;
         }
@@ -69,6 +162,7 @@ public sealed partial class MainViewModel
         }
         WorkspaceTabs.Add(tab);
         SelectedWorkspaceTab = tab;
+        AddRecentFile(fullPath);
         RecordSessionEvent("file", "Открыто изображение: " + fullPath);
         Status = "Открыто: " + Path.GetFileName(fullPath);
     }
@@ -184,6 +278,7 @@ public sealed partial class MainViewModel
         ImageSidecarStore.Save(path, metadata);
         snapshot.Metadata = metadata;
         if (!samePath) OpenImage(path);
+        else AddRecentFile(path);
         Status = shouldFlatten
             ? "Снимок сохранён с наложенной графикой: " + Path.GetFileName(path)
             : "Снимок и измерения сохранены: " + Path.GetFileName(path);
@@ -221,7 +316,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    private BitmapSource ComposeOverlay(BitmapSource image, WorkspaceTab tab)
+    private BitmapSource ComposeOverlay(BitmapSource image, WorkspaceTab tab, double labelFontSize = 13)
     {
         if (tab.Measurements.Count == 0 && !tab.ScaleBarVisible) return image;
         int objective = tab is SnapshotTab snapshotWithMetadata &&
@@ -234,7 +329,7 @@ public sealed partial class MainViewModel
             (tab as SnapshotTab)?.Metadata?.Camera?.DeviceId ?? _session.Camera?.Info.Id ?? SelectedCamera?.Id);
         double micrometersPerPixel = ToUniformScale(lookup.Scale);
         return MeasurementOverlayRenderer.Compose(image, tab, micrometersPerPixel,
-            MeasurementLineColor, MeasurementSignificantDigits, ScaleBarLengthMicrometers);
+            MeasurementLineColor, MeasurementSignificantDigits, ScaleBarLengthMicrometers, labelFontSize);
     }
 
     private ImageDocumentMetadata CreateImageDocumentMetadata(
@@ -270,6 +365,7 @@ public sealed partial class MainViewModel
         return new ImageDocumentMetadata
         {
             ImageFileName = Path.GetFileName(path),
+            SampleDescription = savedMetadata?.SampleDescription ?? string.Empty,
             ImageWidth = width,
             ImageHeight = height,
             SavedAt = DateTimeOffset.Now,
@@ -315,28 +411,11 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void CloseSnapshotTab(WorkspaceTab? tab)
     {
-        if (tab is not (SnapshotTab or MethodInstructionTab) || !WorkspaceTabs.Contains(tab)) return;
+        if (tab is not (SnapshotTab or MethodInstructionTab or MarkdownReportTab) || !WorkspaceTabs.Contains(tab)) return;
         int index = WorkspaceTabs.IndexOf(tab);
         WorkspaceTabs.Remove(tab);
         if (ReferenceEquals(SelectedWorkspaceTab, tab))
             SelectedWorkspaceTab = WorkspaceTabs[Math.Clamp(index - 1, 0, WorkspaceTabs.Count - 1)];
-    }
-
-    [RelayCommand]
-    private void OpenFolder()
-    {
-        RevealFolder(DefaultSaveDirectory);
-    }
-
-    public void SetOutputDirectory(string dir)
-    {
-        if (string.IsNullOrWhiteSpace(dir)) return;
-        string directory = Path.GetFullPath(dir.Trim());
-        OutputDirectory = directory;
-        _session.Settings.OutputDirectory = directory;
-        _preferences.VideoDirectory = directory;
-        _preferences.VideoDirectoryIsCustom = true;
-        _preferences.Save();
     }
 
     public string DefaultSaveDirectory =>
@@ -364,26 +443,38 @@ public sealed partial class MainViewModel
         _preferences.SessionPrefix,
         _preferences.SnapshotPrefix,
         _preferences.WorkingDirectory,
-        _preferences.SnapshotFormat);
+        _preferences.VideoDirectory,
+        _preferences.SnapshotFormat,
+        _preferences.MaximumRecentFiles);
 
     public void ApplyFilesSettings(FilesSettingsDraft draft)
     {
-        if (string.IsNullOrWhiteSpace(draft.SessionDirectory) || string.IsNullOrWhiteSpace(draft.WorkingDirectory))
-            throw new InvalidOperationException("Укажите папку сеансов и рабочую папку.");
+        if (string.IsNullOrWhiteSpace(draft.SessionDirectory) || string.IsNullOrWhiteSpace(draft.WorkingDirectory) ||
+            string.IsNullOrWhiteSpace(draft.VideoDirectory))
+            throw new InvalidOperationException("Укажите папку сеансов, видеозаписей и рабочую папку.");
         string sessionDirectory = Path.GetFullPath(draft.SessionDirectory.Trim());
         string workingDirectory = Path.GetFullPath(draft.WorkingDirectory.Trim());
+        string videoDirectory = Path.GetFullPath(draft.VideoDirectory.Trim());
         string prefix = draft.SnapshotPrefix.Trim();
         string sessionPrefix = MicroLab.Session.SessionFolderName.Sanitize(draft.SessionPrefix);
         if (string.IsNullOrWhiteSpace(prefix) || prefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new InvalidOperationException("Укажите префикс имени файла без недопустимых символов.");
         if (!Enum.IsDefined(draft.SnapshotFormat))
             throw new InvalidOperationException("Выбран неизвестный формат сохранения.");
+        if (draft.MaximumRecentFiles is < 1 or > 15)
+            throw new InvalidOperationException("Максимум недавних файлов должен быть от 1 до 15.");
 
         _preferences.SessionDirectory = sessionDirectory;
         _preferences.SessionPrefix = sessionPrefix;
         _preferences.WorkingDirectory = workingDirectory;
+        _preferences.VideoDirectory = videoDirectory;
+        _preferences.VideoDirectoryIsCustom = true;
+        OutputDirectory = videoDirectory;
+        _session.Settings.OutputDirectory = videoDirectory;
         _preferences.SnapshotPrefix = prefix;
         _preferences.SnapshotFormat = draft.SnapshotFormat;
+        _preferences.MaximumRecentFiles = draft.MaximumRecentFiles;
+        TrimRecentFilesToLimit();
         if (!_sessionService.IsActive)
             _session.Settings.SnapshotDirectory = sessionDirectory;
         _session.Settings.SnapshotPrefix = prefix;

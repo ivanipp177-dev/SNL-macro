@@ -73,7 +73,7 @@ public static class ShineStackerEngine
             Mat?[] aligned = RigidAligner.AlignAll(decoded, (completed, total) =>
                 Report(progress, Percent(completed, total, 8, 35),
                     "Alignment", $"Alignment: {completed}/{total}", completed, total),
-                cancellationToken);
+                cancellationToken, out IReadOnlyList<ShineFrameDisplacement> displacements);
             try
             {
                 started.Stop();
@@ -108,6 +108,7 @@ public static class ShineStackerEngine
                     FrameCount = frames.Count,
                     FramesUsed = used.Count,
                     ReferenceFrameIndex = RigidAligner.ReferenceIndex(frames.Count),
+                    Displacements = displacements,
                     EngineName = EngineName,
                     StageTimings = timings,
                 };

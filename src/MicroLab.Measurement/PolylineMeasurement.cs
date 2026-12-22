@@ -4,4 +4,7 @@ namespace MicroLab.Measurement;
 public sealed record PolylineMeasurement(
     Guid Id,
     MeasurementPoint[] Vertices,
-    double LengthMicrometers) : IMeasurementFigure;
+    double LengthMicrometers) : IMeasurementFigure
+{
+    public bool IsDisplacementCurve { get; init; }
+}

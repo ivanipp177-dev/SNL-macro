@@ -29,12 +29,18 @@ public sealed partial class CameraSettingsDraft : ObservableObject
         bool rotate180,
         bool flipHorizontal,
         bool flipVertical,
-        bool canChangeOrientation)
+        bool canChangeOrientation,
+        IReadOnlyList<CodecItem> codecs,
+        CodecItem selectedCodec,
+        string recordFpsText)
     {
         foreach (var camera in cameras) Cameras.Add(camera);
         IsCameraOpen = isCameraOpen;
         IsRecording = isRecording;
         CanChangeOrientation = canChangeOrientation;
+        Codecs = codecs;
+        _selectedCodec = selectedCodec;
+        _recordFpsText = recordFpsText;
         _savedVideoResolution = videoResolution;
         _savedPhotoResolution = photoResolution;
         _autoExposureOnStartup = autoExposureOnStartup;
@@ -57,6 +63,7 @@ public sealed partial class CameraSettingsDraft : ObservableObject
 
     public ObservableCollection<CameraInfo> Cameras { get; } = [];
     public ObservableCollection<Resolution> Resolutions { get; } = [];
+    public IReadOnlyList<CodecItem> Codecs { get; }
     public bool IsCameraOpen { get; private set; }
     public bool IsRecording { get; private set; }
     public bool CanChangeOrientation { get; private set; }
@@ -71,6 +78,9 @@ public sealed partial class CameraSettingsDraft : ObservableObject
     [ObservableProperty] private Resolution? _videoResolution;
     [ObservableProperty] private Resolution? _photoResolution;
     [ObservableProperty] private bool _autoExposureOnStartup;
+    [ObservableProperty] private bool _testCamera;
+    [ObservableProperty] private CodecItem _selectedCodec;
+    [ObservableProperty] private string _recordFpsText;
     [ObservableProperty] private double _exposureSliderValue;
     [ObservableProperty] private double _exposureMs;
     [ObservableProperty] private double _exposureMinMs;

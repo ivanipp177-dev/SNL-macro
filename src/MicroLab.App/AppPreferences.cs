@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using MicroLab.Core;
 using MicroLab.Imaging;
+using MicroLab.Recording;
 
 namespace MicroLab.App;
 
@@ -34,11 +35,16 @@ internal sealed class AppPreferences
     public string SnapshotPrefix { get; set; } = "snap";
     public string SessionPrefix { get; set; } = "S";
     public ImageFileFormat SnapshotFormat { get; set; } = ImageFileFormat.Png;
+    public int MaximumRecentFiles { get; set; } = 10;
+    public List<string> RecentFiles { get; set; } = [];
+    public VideoCodec RecordingCodec { get; set; } = VideoCodec.H264;
+    public double RecordingFps { get; set; }
     public int CurrentObjectiveMagnification { get; set; } = 4;
     public List<int> StereoMagnifications { get; set; } = [1, 2, 3, 4, 5, 6];
     public List<double> FrontLensMagnifications { get; set; } = [0.75, 1.0, 2.0];
     public double SelectedFrontLensMagnification { get; set; } = 1.0;
     public double? CMountMagnification { get; set; }
+    public string MicroscopeModel { get; set; } = string.Empty;
     public int MeasurementSignificantDigits { get; set; } = 2;
     public string MeasurementLineColorHex { get; set; } = "#FFFFFF00";
     public double ScaleBarLengthMicrometers { get; set; } = 10;
@@ -61,6 +67,8 @@ internal sealed class AppPreferences
     public int EdfMaxFramesHigh { get; set; } = EdfCaptureProfile.DefaultHighFrames;
     public int EdfIntervalLowMs { get; set; } = EdfCaptureProfile.DefaultLowIntervalMs;
     public int EdfIntervalHighMs { get; set; } = EdfCaptureProfile.DefaultHighIntervalMs;
+    public int EdfCountdownCount { get; set; } = 5;
+    public int EdfCountdownIntervalMs { get; set; } = 1000;
     public bool EdfShowDebugInfo { get; set; }
     public bool EdfDeleteStackFramesOnNewSession { get; set; }
     public Resolution? VideoResolution { get; set; }
@@ -119,6 +127,12 @@ internal sealed class AppPreferences
             preferences.SessionPrefix = MicroLab.Session.SessionFolderName.Sanitize(preferences.SessionPrefix);
             if (!Enum.IsDefined(preferences.SnapshotFormat))
                 preferences.SnapshotFormat = ImageFileFormat.Png;
+            preferences.MaximumRecentFiles = Math.Clamp(preferences.MaximumRecentFiles, 1, 15);
+            preferences.RecentFiles ??= [];
+            if (!Enum.IsDefined(preferences.RecordingCodec))
+                preferences.RecordingCodec = VideoCodec.H264;
+            if (!double.IsFinite(preferences.RecordingFps) || preferences.RecordingFps < 0)
+                preferences.RecordingFps = 0;
             preferences.StereoMagnifications ??= [1, 2, 3, 4, 5, 6];
             preferences.StereoMagnifications = preferences.StereoMagnifications
                 .Where(value => value > 0)
@@ -173,6 +187,10 @@ internal sealed class AppPreferences
             preferences.EdfMaxFramesHigh = EdfCaptureProfile.ClampFrames(preferences.EdfMaxFramesHigh, highResolution: true);
             preferences.EdfIntervalLowMs = EdfCaptureProfile.SnapInterval(preferences.EdfIntervalLowMs);
             preferences.EdfIntervalHighMs = EdfCaptureProfile.SnapInterval(preferences.EdfIntervalHighMs);
+            preferences.EdfCountdownCount = Math.Clamp(preferences.EdfCountdownCount, 3, 10);
+            int countdownInterval = Math.Clamp(preferences.EdfCountdownIntervalMs, 200, 1000);
+            preferences.EdfCountdownIntervalMs = (int)Math.Round(
+                countdownInterval / 100.0, MidpointRounding.AwayFromZero) * 100;
             if (preferences.EdfResolution is { } edfResolution && (edfResolution.Width <= 0 || edfResolution.Height <= 0))
                 preferences.EdfResolution = null;
             if (importedLegacy)

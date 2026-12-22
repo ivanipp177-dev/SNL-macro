@@ -1,8 +1,6 @@
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace MicroLab.App;
 
@@ -16,7 +14,12 @@ public enum AccessRole
 internal sealed class StoredAccount
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    // UserName is retained to migrate existing access-control.json files.
     public string UserName { get; set; } = string.Empty;
+    public string Login { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    // Legacy field retained for migration from the earlier surname-only account schema.
+    public string LastName { get; set; } = string.Empty;
     public AccessRole Role { get; set; }
     public string? PasswordSalt { get; set; }
     public string? PasswordHash { get; set; }
@@ -24,22 +27,65 @@ internal sealed class StoredAccount
     public List<string> AllowedMethodIds { get; set; } = [];
 }
 
-public sealed record AccountSummary(string Id, string UserName, AccessRole Role, IReadOnlyList<string> AllowedMethodIds);
-
-public sealed record AuthenticatedIdentity(string Id, string UserName, AccessRole Role, IReadOnlyList<string> AllowedMethodIds)
+public sealed record AccountSummary(string Id, string Login, string FullName, AccessRole Role,
+    IReadOnlyList<string> AllowedMethodIds, bool HasPassword)
 {
-    public string DisplayName => UserName;
+    public string UserName => Login;
+    public string LastName => FullName;
+    public override string ToString() => Login;
+}
+
+public sealed record AuthenticatedIdentity(string Id, string Login, string FullName, AccessRole Role,
+    IReadOnlyList<string> AllowedMethodIds)
+{
+    public string UserName => Login;
+    public string LastName => FullName;
+    public string DisplayName => FullName;
     public bool IsAdmin => Role == AccessRole.Admin;
 }
 
 /// <summary>Local account registry. Passwords are only stored as salted PBKDF2 hashes.</summary>
+/// <summary>Stores only the last successfully authenticated account ID; never stores credentials.</summary>
+internal static class LastLoginStore
+{
+    private static readonly string PathName = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SNL-macro", "last-login.txt");
+
+    public static string? Load()
+    {
+        try
+        {
+            string? value = File.Exists(PathName) ? File.ReadAllText(PathName).Trim() : null;
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    public static void Save(string accountId)
+    {
+        if (string.IsNullOrWhiteSpace(accountId)) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PathName)!);
+            File.WriteAllText(PathName, accountId);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}
+
+public sealed record ReportHeaderSettings(string Organization, string Laboratory, string Contacts)
+{
+    public static ReportHeaderSettings Empty { get; } = new(string.Empty, string.Empty, string.Empty);
+}
+
 public sealed class AccessControlStore
 {
     private const int DefaultPasswordIterations = 310_000;
     private static readonly Guid AdminId = Guid.Parse("3342948D-D5BA-44CB-B057-4C8FCF84E051");
     private static readonly Guid DemoId = Guid.Parse("3D34518D-266E-4972-B1B1-4377A14DE0B6");
-    private static readonly Regex UserNamePattern = new(
-        @"^[\p{L}\p{M}'’ -]+\s+[\p{L}]\.[\p{L}]\.$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -47,12 +93,14 @@ public sealed class AccessControlStore
     };
     private readonly object _sync = new();
     private readonly string _path;
+    private readonly string _reportHeaderPath;
     private List<StoredAccount> _accounts;
 
     public AccessControlStore(string? path = null)
     {
         _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "SNL-macro", "access-control.json");
+        _reportHeaderPath = Path.Combine(Path.GetDirectoryName(_path)!, "report-header.json");
         _accounts = LoadAccounts();
         EnsureBuiltInAccounts();
     }
@@ -64,6 +112,42 @@ public sealed class AccessControlStore
                 StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
+    public ReportHeaderSettings GetReportHeader()
+    {
+        lock (_sync)
+        {
+            try
+            {
+                if (!File.Exists(_reportHeaderPath)) return ReportHeaderSettings.Empty;
+                return JsonSerializer.Deserialize<ReportHeaderSettings>(File.ReadAllText(_reportHeaderPath), SerializerOptions)
+                    ?? ReportHeaderSettings.Empty;
+            }
+            catch { return ReportHeaderSettings.Empty; }
+        }
+    }
+
+    public void SaveReportHeader(ReportHeaderSettings header)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        lock (_sync)
+        {
+            string directory = Path.GetDirectoryName(_reportHeaderPath)!;
+            Directory.CreateDirectory(directory);
+            string temporaryPath = _reportHeaderPath + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                string json = JsonSerializer.Serialize(new ReportHeaderSettings(
+                    header.Organization.Trim(), header.Laboratory.Trim(), header.Contacts.Trim()), SerializerOptions);
+                File.WriteAllText(temporaryPath, json);
+                File.Move(temporaryPath, _reportHeaderPath, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+            }
+        }
+    }
+
     public AuthenticatedIdentity? Authenticate(string accountId, string? password)
     {
         lock (_sync)
@@ -71,47 +155,55 @@ public sealed class AccessControlStore
             StoredAccount? account = _accounts.FirstOrDefault(item =>
                 string.Equals(item.Id, accountId, StringComparison.OrdinalIgnoreCase));
             if (account is null) return null;
+            string suppliedPassword = password ?? string.Empty;
             if (account.Role == AccessRole.Demo)
             {
-                if (!string.IsNullOrEmpty(password)) return null;
+                if (!string.IsNullOrEmpty(suppliedPassword)) return null;
             }
-            else if (!VerifyPassword(account, password ?? string.Empty))
+            else if (HasPassword(account) ? !VerifyPassword(account, suppliedPassword) : !string.IsNullOrEmpty(suppliedPassword))
             {
                 return null;
             }
-            return new AuthenticatedIdentity(account.Id, account.UserName, account.Role, account.AllowedMethodIds.ToArray());
+            return new AuthenticatedIdentity(account.Id, account.Login, account.FullName, account.Role,
+                account.AllowedMethodIds.ToArray());
         }
     }
 
-    public AccountSummary SaveUser(string? id, string userName, string? password, IEnumerable<string> allowedMethodIds)
+    public AccountSummary SaveUser(string? id, string login, string fullName, string? password,
+        IEnumerable<string> allowedMethodIds, bool removePassword = false)
     {
-        userName = userName.Trim();
-        if (!UserNamePattern.IsMatch(userName))
-            throw new InvalidOperationException("Укажите пользователя в формате «Фамилия И.О.», например «Иванов И.И.».");
+        login = login.Trim();
+        fullName = fullName.Trim();
+        if (string.IsNullOrWhiteSpace(login))
+            throw new InvalidOperationException("Укажите логин для входа в рабочее пространство.");
+        if (string.IsNullOrWhiteSpace(fullName))
+            throw new InvalidOperationException("Укажите ФИО пользователя для отчётов.");
         lock (_sync)
         {
             if (_accounts.Any(item => !string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(item.UserName, userName, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("Пользователь с таким именем уже существует.");
+                string.Equals(item.Login, login, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Пользователь с таким логином уже существует.");
 
             StoredAccount? account = id is null ? null : _accounts.FirstOrDefault(item =>
                 string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase));
-            bool isNew = account is null;
             if (account is not null && account.Role != AccessRole.User)
                 throw new InvalidOperationException("Встроенную учётную запись нельзя редактировать как обычного пользователя.");
-            if (isNew)
+            if (account is null)
             {
-                if (string.IsNullOrWhiteSpace(password))
-                    throw new InvalidOperationException("Для нового пользователя задайте пароль.");
                 account = new StoredAccount { Id = Guid.NewGuid().ToString("N"), Role = AccessRole.User };
                 _accounts.Add(account);
             }
 
-            account!.UserName = userName;
+            account.Login = login;
+            account.UserName = login;
+            account.FullName = fullName;
+            account.LastName = fullName;
             account.AllowedMethodIds = allowedMethodIds.Where(value => !string.IsNullOrWhiteSpace(value))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (!string.IsNullOrWhiteSpace(password))
                 SetPasswordHash(account, password);
+            else if (removePassword)
+                ClearPassword(account);
             SaveCore();
             return ToSummary(account);
         }
@@ -152,17 +244,70 @@ public sealed class AccessControlStore
         lock (_sync)
         {
             bool changed = false;
+            foreach (StoredAccount account in _accounts)
+            {
+                if (string.IsNullOrWhiteSpace(account.Login))
+                {
+                    account.Login = account.Role switch
+                    {
+                        AccessRole.Admin => "Admin",
+                        AccessRole.Demo => "Demo",
+                        _ => account.UserName.Trim(),
+                    };
+                    changed = true;
+                }
+                if (string.IsNullOrWhiteSpace(account.FullName))
+                {
+                    account.FullName = account.Role switch
+                    {
+                        AccessRole.Admin or AccessRole.Demo => account.Login,
+                        _ => !string.IsNullOrWhiteSpace(account.LastName)
+                            ? account.LastName
+                            : account.UserName.Trim(),
+                    };
+                    changed = true;
+                }
+                account.LastName = account.FullName;
+                if (!string.Equals(account.UserName, account.Login, StringComparison.Ordinal))
+                {
+                    account.UserName = account.Login;
+                    changed = true;
+                }
+            }
             if (_accounts.All(account => account.Role != AccessRole.Admin))
             {
-                var admin = new StoredAccount { Id = AdminId.ToString("N"), UserName = "Admin", Role = AccessRole.Admin };
+                var admin = new StoredAccount { Id = AdminId.ToString("N"), UserName = "Admin", Login = "Admin", FullName = "Admin", LastName = "Admin", Role = AccessRole.Admin };
                 SetPasswordHash(admin, "Admin");
                 _accounts.Add(admin);
                 changed = true;
             }
             if (_accounts.All(account => account.Role != AccessRole.Demo))
             {
-                _accounts.Add(new StoredAccount { Id = DemoId.ToString("N"), UserName = "Demo", Role = AccessRole.Demo });
+                _accounts.Add(new StoredAccount { Id = DemoId.ToString("N"), UserName = "Demo", Login = "Demo", FullName = "Demo", LastName = "Demo", Role = AccessRole.Demo });
                 changed = true;
+            }
+            foreach (StoredAccount demo in _accounts.Where(account => account.Role == AccessRole.Demo))
+            {
+                if (demo.Login != "Demo" || demo.FullName != "Demo") changed = true;
+                demo.Login = "Demo";
+                demo.UserName = "Demo";
+                demo.FullName = "Demo";
+                demo.LastName = "Demo";
+                if (HasPassword(demo)) changed = true;
+                ClearPassword(demo);
+            }
+            foreach (StoredAccount admin in _accounts.Where(account => account.Role == AccessRole.Admin))
+            {
+                if (admin.Login != "Admin" || admin.FullName != "Admin") changed = true;
+                admin.Login = "Admin";
+                admin.UserName = "Admin";
+                admin.FullName = "Admin";
+                admin.LastName = "Admin";
+                if (!HasPassword(admin))
+                {
+                    SetPasswordHash(admin, "Admin");
+                    changed = true;
+                }
             }
             if (changed) SaveCore();
         }
@@ -191,7 +336,18 @@ public sealed class AccessControlStore
     }
 
     private static AccountSummary ToSummary(StoredAccount account) =>
-        new(account.Id, account.UserName, account.Role, account.AllowedMethodIds.ToArray());
+        new(account.Id, account.Login, account.FullName, account.Role, account.AllowedMethodIds.ToArray(), HasPassword(account));
+
+    private static bool HasPassword(StoredAccount account) =>
+        !string.IsNullOrWhiteSpace(account.PasswordSalt) && !string.IsNullOrWhiteSpace(account.PasswordHash)
+        && account.PasswordIterations >= 100_000;
+
+    private static void ClearPassword(StoredAccount account)
+    {
+        account.PasswordSalt = null;
+        account.PasswordHash = null;
+        account.PasswordIterations = 0;
+    }
 
     private static void SetPasswordHash(StoredAccount account, string password)
     {

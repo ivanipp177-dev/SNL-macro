@@ -7,7 +7,7 @@ namespace MicroLab.App;
 public sealed partial class OpticalSystemSettingsDraft : ObservableObject
 {
     public OpticalSystemSettingsDraft(IReadOnlyList<CameraInfo> cameras, CameraInfo? selectedCamera,
-        double? cMountMagnification, bool isRecording,
+        double? cMountMagnification, string microscopeModel, bool isRecording,
         IEnumerable<int> stereoMagnifications,
         IEnumerable<double> frontLensMagnifications, double selectedFrontLensMagnification)
     {
@@ -18,6 +18,7 @@ public sealed partial class OpticalSystemSettingsDraft : ObservableObject
             ? null
             : Cameras.FirstOrDefault(camera => SameCamera(camera, selectedCamera));
         _cMountMagnification = cMountMagnification;
+        _microscopeModel = microscopeModel;
         _selectedFrontLensMagnification = selectedFrontLensMagnification;
         IsRecording = isRecording;
     }
@@ -31,6 +32,7 @@ public sealed partial class OpticalSystemSettingsDraft : ObservableObject
 
     [ObservableProperty] private CameraInfo? _selectedCamera;
     [ObservableProperty] private double? _cMountMagnification;
+    [ObservableProperty] private string _microscopeModel = string.Empty;
     [ObservableProperty] private double _selectedFrontLensMagnification = 1.0;
 
     public string CameraName => SelectedCamera?.Name ?? "Камера не выбрана";

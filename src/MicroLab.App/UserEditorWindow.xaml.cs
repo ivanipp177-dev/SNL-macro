@@ -30,23 +30,23 @@ public partial class UserEditorWindow : Window
         {
             Title = "Добавить пользователя";
             TitleText.Text = "Новый пользователь";
-            UserNameBox.IsEnabled = true;
-            PasswordBox.IsEnabled = true;
-            MethodList.IsEnabled = true;
-            SaveButton.IsEnabled = true;
-            PasswordHint.Text = "Для новой учётной записи задайте пароль. Допустим любой непустой пароль.";
-            IdentityHint.Text = "Введите фамилию и инициалы в формате «Фамилия И.О.», например «Иванов И.И.».";
+            PasswordHint.Text = "Пароль необязателен. Если он задан, будет запрашиваться при входе.";
+            IdentityHint.Text = "Логин должен быть уникальным. ФИО используется в отчётах.";
+            RemovePasswordCheck.Visibility = Visibility.Collapsed;
             return;
         }
 
         Title = "Редактировать пользователя";
-        UserNameBox.Text = _account.UserName;
+        LoginBox.Text = _account.Login;
+        FullNameBox.Text = _account.FullName;
         bool isUser = _account.Role == AccessRole.User;
         bool isAdmin = _account.Role == AccessRole.Admin;
-        UserNameBox.IsEnabled = isUser;
+        LoginBox.IsEnabled = isUser;
+        FullNameBox.IsEnabled = isUser;
         PasswordBox.IsEnabled = isUser || isAdmin;
         MethodList.IsEnabled = isUser;
         SaveButton.IsEnabled = isUser || isAdmin;
+        RemovePasswordCheck.Visibility = isUser && _account.HasPassword ? Visibility.Visible : Visibility.Collapsed;
         foreach (var item in MethodPermissions)
             item.IsAllowed = isUser && _account.AllowedMethodIds.Contains(item.Id, StringComparer.OrdinalIgnoreCase);
 
@@ -58,13 +58,15 @@ public partial class UserEditorWindow : Window
         };
         PasswordHint.Text = _account.Role switch
         {
-            AccessRole.Admin => "Введите новый пароль, чтобы изменить его; пустое поле оставит пароль без изменений.",
+            AccessRole.Admin => "У Admin пароль обязателен. Введите новый, чтобы изменить; пустое поле оставит его без изменений.",
             AccessRole.Demo => "Для Demo пароль не используется.",
-            _ => "Оставьте поле пустым, чтобы не менять текущий пароль.",
+            _ => _account.HasPassword
+                ? "Оставьте поле пустым, чтобы сохранить текущий пароль; отметьте флажок, чтобы убрать его."
+                : "Пароль не задан: пользователь входит без запроса пароля. При желании задайте пароль здесь.",
         };
         IdentityHint.Text = _account.Role switch
         {
-            AccessRole.Admin => "Имя Admin и набор прав администратора изменить нельзя.",
+            AccessRole.Admin => "Логин и ФИО Admin фиксированы и совпадают. Запись Admin нельзя удалить.",
             AccessRole.Demo => "Demo работает без пароля и не имеет доступа к методикам.",
             _ => "Отметьте методики, которые будут доступны этому пользователю.",
         };
@@ -80,18 +82,14 @@ public partial class UserEditorWindow : Window
         {
             if (_account is null || _account.Role == AccessRole.User)
             {
-                SavedAccount = _store.SaveUser(_account?.Id, UserNameBox.Text, PasswordBox.Password,
-                    MethodPermissions.Where(item => item.IsAllowed).Select(item => item.Id));
+                SavedAccount = _store.SaveUser(_account?.Id, LoginBox.Text, FullNameBox.Text, PasswordBox.Password,
+                    MethodPermissions.Where(item => item.IsAllowed).Select(item => item.Id),
+                    RemovePasswordCheck.IsChecked == true);
             }
             else if (_account.Role == AccessRole.Admin)
             {
-                if (string.IsNullOrWhiteSpace(PasswordBox.Password))
-                {
-                    MessageBox.Show(this, "Введите новый пароль либо нажмите «Отмена», чтобы ничего не менять.",
-                        "Права доступа", MessageBoxButton.OK, MessageBoxImage.Information);
-                    return;
-                }
-                _store.ChangePassword(_account.Id, PasswordBox.Password);
+                if (!string.IsNullOrWhiteSpace(PasswordBox.Password))
+                    _store.ChangePassword(_account.Id, PasswordBox.Password);
                 SavedAccount = _account;
             }
             else

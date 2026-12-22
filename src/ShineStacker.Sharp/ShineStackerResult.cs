@@ -9,6 +9,9 @@ public sealed record ShineStackerProgress(
 
 public sealed record ShineStageTiming(string Stage, double DurationMilliseconds);
 
+/// <summary>Положение центра исходного кадра после rigid-выравнивания относительно опорного кадра.</summary>
+public sealed record ShineFrameDisplacement(int FrameIndex, double X, double Y);
+
 public sealed class ShineStackerResult
 {
     public int Width { get; init; }
@@ -18,6 +21,7 @@ public sealed class ShineStackerResult
     public int FrameCount { get; init; }
     public int FramesUsed { get; init; }
     public int ReferenceFrameIndex { get; init; }
+    public IReadOnlyList<ShineFrameDisplacement> Displacements { get; init; } = [];
     public string EngineName { get; init; } = "Shine Stacker Sharp";
     public IReadOnlyList<ShineStageTiming> StageTimings { get; init; } = [];
 }

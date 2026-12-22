@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Input;
 
 using MicroLab.Measurement;
 namespace MicroLab.Wpf;
@@ -37,12 +39,27 @@ public sealed class CameraView : Border
         nameof(MeasurementLineColor), typeof(Color), typeof(CameraView), new PropertyMetadata(Colors.Yellow));
     public static readonly DependencyProperty ScaleBarLengthMicrometersProperty = DependencyProperty.Register(
         nameof(ScaleBarLengthMicrometers), typeof(double), typeof(CameraView), new PropertyMetadata(10d));
+    public static readonly DependencyProperty WhiteBalanceRoiVisibleProperty = DependencyProperty.Register(
+        nameof(WhiteBalanceRoiVisible), typeof(bool), typeof(CameraView), new PropertyMetadata(false, (d, e) => ((CameraView)d).UpdateRoiVisibility()));
 
     private readonly ZoomImageView _zoomImage = new()
     {
         HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Stretch,
     };
+    private readonly Canvas _roiLayer = new() { ClipToBounds = true };
+    private readonly Rectangle _roiRectangle = new()
+    {
+        Stroke = Brushes.Lime,
+        StrokeThickness = 2,
+        Fill = new SolidColorBrush(Color.FromArgb(24, 80, 255, 80)),
+        IsHitTestVisible = false,
+    };
+    private readonly List<Ellipse> _roiHandles = [];
+    private Rect _roiNormalized = new(.35, .35, .30, .30);
+    private Point _dragStart;
+    private int _dragHandle = -1;
+
     private readonly TextBlock _placeholder = new()
     {
         Text = "Нет изображения",
@@ -57,7 +74,38 @@ public sealed class CameraView : Border
         Background = new SolidColorBrush(Color.FromRgb(17, 17, 17));
         var grid = new Grid();
         grid.Children.Add(_zoomImage);
+        grid.Children.Add(_roiLayer);
         grid.Children.Add(_placeholder);
+        _roiLayer.IsHitTestVisible = false;
+        _roiLayer.Children.Add(_roiRectangle);
+        for (int i = 0; i < 4; i++)
+        {
+            var handle = new Ellipse
+            {
+                Width = 12, Height = 12, Fill = Brushes.White,
+                Stroke = Brushes.LimeGreen, StrokeThickness = 2,
+                Cursor = Cursors.SizeAll,
+            };
+            int handleIndex = i;
+            handle.MouseLeftButtonDown += (_, e) =>
+            {
+                _dragHandle = handleIndex;
+                _dragStart = e.GetPosition(_roiLayer);
+                handle.CaptureMouse();
+                e.Handled = true;
+            };
+            handle.MouseMove += RoiHandle_MouseMove;
+            handle.MouseLeftButtonUp += (_, e) =>
+            {
+                _dragHandle = -1;
+                handle.ReleaseMouseCapture();
+                e.Handled = true;
+            };
+            _roiHandles.Add(handle);
+            _roiLayer.Children.Add(handle);
+        }
+        _roiLayer.SizeChanged += (_, _) => UpdateRoiGeometry();
+        UpdateRoiVisibility();
         Child = grid;
         _zoomImage.SetBinding(ZoomImageView.ViewportRectProperty,
             new Binding(nameof(ViewportRect)) { Source = this, Mode = BindingMode.TwoWay });
@@ -153,6 +201,52 @@ public sealed class CameraView : Border
     {
         get => (double)GetValue(ScaleBarLengthMicrometersProperty);
         set => SetValue(ScaleBarLengthMicrometersProperty, value);
+    }
+
+    public bool WhiteBalanceRoiVisible
+    {
+        get => (bool)GetValue(WhiteBalanceRoiVisibleProperty);
+        set => SetValue(WhiteBalanceRoiVisibleProperty, value);
+    }
+
+    private void UpdateRoiVisibility()
+    {
+        _roiLayer.IsHitTestVisible = WhiteBalanceRoiVisible;
+        _roiLayer.Visibility = WhiteBalanceRoiVisible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RoiHandle_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_dragHandle < 0 || sender is not Ellipse handle || !handle.IsMouseCaptured) return;
+        Point current = e.GetPosition(_roiLayer);
+        double dx = (current.X - _dragStart.X) / Math.Max(1, _roiLayer.ActualWidth);
+        double dy = (current.Y - _dragStart.Y) / Math.Max(1, _roiLayer.ActualHeight);
+        double left = _roiNormalized.Left, top = _roiNormalized.Top;
+        double right = _roiNormalized.Right, bottom = _roiNormalized.Bottom;
+        if (_dragHandle is 0 or 3) left = Math.Clamp(left + dx, 0, right - .05);
+        if (_dragHandle is 1 or 2) right = Math.Clamp(right + dx, left + .05, 1);
+        if (_dragHandle is 0 or 1) top = Math.Clamp(top + dy, 0, bottom - .05);
+        if (_dragHandle is 2 or 3) bottom = Math.Clamp(bottom + dy, top + .05, 1);
+        _roiNormalized = new Rect(left, top, right - left, bottom - top);
+        _dragStart = current;
+        UpdateRoiGeometry();
+        e.Handled = true;
+    }
+
+    private void UpdateRoiGeometry()
+    {
+        double width = _roiLayer.ActualWidth, height = _roiLayer.ActualHeight;
+        if (width <= 0 || height <= 0) return;
+        double x = _roiNormalized.X * width, y = _roiNormalized.Y * height;
+        double w = _roiNormalized.Width * width, h = _roiNormalized.Height * height;
+        Canvas.SetLeft(_roiRectangle, x); Canvas.SetTop(_roiRectangle, y);
+        _roiRectangle.Width = w; _roiRectangle.Height = h;
+        Point[] positions = [new(x, y), new(x + w, y), new(x + w, y + h), new(x, y + h)];
+        for (int i = 0; i < _roiHandles.Count; i++)
+        {
+            Canvas.SetLeft(_roiHandles[i], positions[i].X - _roiHandles[i].Width / 2);
+            Canvas.SetTop(_roiHandles[i], positions[i].Y - _roiHandles[i].Height / 2);
+        }
     }
 
     public string PlaceholderText

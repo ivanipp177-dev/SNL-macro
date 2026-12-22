@@ -21,21 +21,29 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <Grid Grid.Row="0" Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="ФИО" VerticalAlignment="Center"/>
-                    <TextBox x:Name="UserNameBox" Grid.Column="1" MinHeight="30"/>
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="Логин *" VerticalAlignment="Center"/>
+                    <TextBox x:Name="LoginBox" Grid.Column="1" MinHeight="30" ToolTip="Имя для входа в рабочее пространство"/>
                 </Grid>
-                <Grid Grid.Row="1">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="ФИО *" VerticalAlignment="Center"/>
+                    <TextBox x:Name="FullNameBox" Grid.Column="1" MinHeight="30" ToolTip="ФИО пользователя для отчётов"/>
+                </Grid>
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <TextBlock x:Name="PasswordLabel" Text="Пароль" VerticalAlignment="Center"/>
                     <PasswordBox x:Name="PasswordBox" Grid.Column="1" MinHeight="30"/>
                 </Grid>
-                <TextBlock x:Name="PasswordHint" Grid.Row="2" TextWrapping="Wrap" Foreground="#FF65717D"
-                           Margin="120,6,0,0"/>
-                <TextBlock x:Name="IdentityHint" Grid.Row="3" TextWrapping="Wrap" Foreground="#FF65717D"
+                <StackPanel Grid.Row="3" Margin="145,6,0,0">
+                    <CheckBox x:Name="RemovePasswordCheck" Content="Убрать пароль (вход без пароля)"/>
+                    <TextBlock x:Name="PasswordHint" TextWrapping="Wrap" Foreground="#FF65717D" Margin="0,4,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="IdentityHint" Grid.Row="4" TextWrapping="Wrap" Foreground="#FF65717D"
                            Margin="0,16,0,0" VerticalAlignment="Top"/>
             </Grid>
             <GroupBox Grid.Column="1" Header="Доступные методики" Padding="8">

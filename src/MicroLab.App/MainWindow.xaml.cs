@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -112,20 +113,6 @@ public partial class MainWindow : Window
         ((App)Application.Current).SwitchUser(this);
     }
 
-    private void BrowseFolder_Click(object sender, RoutedEventArgs e) => ChooseOutputFolder();
-
-    private void SettingsFolders_Click(object sender, RoutedEventArgs e) => ChooseOutputFolder();
-
-    private void ChooseOutputFolder()
-    {
-        var dlg = new OpenFolderDialog
-        {
-            Title = "Папка для видеозаписей",
-            InitialDirectory = _vm.OutputDirectory,
-        };
-        if (dlg.ShowDialog(this) == true) _vm.SetOutputDirectory(dlg.FolderName);
-    }
-
     private void AccessControl_Click(object sender, RoutedEventArgs e)
     {
         if (!_vm.IsAdmin) return;
@@ -203,8 +190,42 @@ public partial class MainWindow : Window
         RunFileAction(() => _vm.OpenImage(dlg.FileName));
     }
 
+    private void OpenVideo_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            InitialDirectory = ExistingDirectory(_vm.DefaultSaveDirectory),
+            Title = "Открыть видео",
+            Filter = "Видеофайлы|*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.m4v;*.webm|Все файлы|*.*",
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        RunFileAction(() =>
+        {
+            Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
+        });
+    }
+
+    private void OpenReport_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            InitialDirectory = ExistingDirectory(_vm.DefaultSaveDirectory),
+            Title = "Открыть отчёт Markdown",
+            Filter = "Отчёты Markdown|*.md;*.markdown|Все файлы|*.*",
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        RunFileAction(() => _vm.OpenMarkdownReport(dialog.FileName));
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e) =>
         RunFileAction(() => _vm.SaveSelected());
+
+    private void GenerateMeasurementReport_Click(object sender, RoutedEventArgs e) =>
+        RunFileAction(() => _vm.GenerateMeasurementReport(_accessControl.GetReportHeader()));
 
     private void ExportMeasurementResults_Click(object sender, RoutedEventArgs e)
     {

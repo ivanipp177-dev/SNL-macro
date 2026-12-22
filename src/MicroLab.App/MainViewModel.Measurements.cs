@@ -27,6 +27,7 @@ public sealed partial class MainViewModel
 {
     partial void OnSelectedWorkspaceTabChanged(WorkspaceTab? value)
     {
+        UpdateCurrentTabResolutionInfo();
         if (value is MethodInstructionTab)
         {
             IsLineMeasurementMode = false;
@@ -42,6 +43,8 @@ public sealed partial class MainViewModel
         if (_resultsTab is not null)
             _resultsTab.Measurements.CollectionChanged += OnMeasurementResultsCollectionChanged;
         RefreshMeasurementResultRows();
+        OnPropertyChanged(nameof(SampleDescription));
+        OnPropertyChanged(nameof(CanGenerateMeasurementReport));
 
         if (_trackedViewportTab is not null)
             _trackedViewportTab.PropertyChanged -= OnTrackedViewportTabPropertyChanged;
@@ -67,12 +70,14 @@ public sealed partial class MainViewModel
         if (SelectedWorkspaceTab is not { } tab)
         {
             OnPropertyChanged(nameof(HasMeasurementResults));
+            OnPropertyChanged(nameof(CanGenerateMeasurementReport));
             return;
         }
 
         var indices = new Dictionary<Type, int>();
         foreach (IMeasurementFigure figure in tab.Measurements)
         {
+            if (figure is PolylineMeasurement { IsDisplacementCurve: true }) continue;
             int index = indices.TryGetValue(figure.GetType(), out int previous) ? previous + 1 : 1;
             indices[figure.GetType()] = index;
             MeasurementResultRow? row = figure switch
@@ -104,6 +109,7 @@ public sealed partial class MainViewModel
             if (row is not null) MeasurementResultRows.Add(row);
         }
         OnPropertyChanged(nameof(HasMeasurementResults));
+        OnPropertyChanged(nameof(CanGenerateMeasurementReport));
     }
 
     private double GetLineAngleRadians(LineMeasurement line)
@@ -196,6 +202,82 @@ public sealed partial class MainViewModel
                 .Append(CsvField(row.Details)).Append("\r\n");
         File.WriteAllText(Path.GetFullPath(path), csv.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
     }
+
+    public void GenerateMeasurementReport(ReportHeaderSettings? reportHeader = null)
+    {
+        if (SelectedWorkspaceTab is not SnapshotTab snapshot)
+            throw new InvalidOperationException("Выберите снимок, для которого нужно сформировать отчёт.");
+        if (MeasurementResultRows.Count == 0)
+            throw new InvalidOperationException("Нет измерений для отчёта.");
+
+        string imageName = Path.GetFileName(snapshot.Path);
+        string directory = Path.GetDirectoryName(Path.GetFullPath(snapshot.Path))!;
+        string stem = Path.GetFileNameWithoutExtension(snapshot.Path);
+        string reportPath = Path.Combine(directory, stem + ".md");
+        for (int suffix = 2; File.Exists(reportPath); suffix++)
+            reportPath = Path.Combine(directory, $"{stem}_{suffix}.md");
+
+        string reportStem = Path.GetFileNameWithoutExtension(reportPath);
+        string illustratedImagePath = Path.Combine(directory, reportStem + "_with_measurements.png");
+        for (int suffix = 2; File.Exists(illustratedImagePath); suffix++)
+            illustratedImagePath = Path.Combine(directory, $"{reportStem}_with_measurements_{suffix}.png");
+        SaveBitmap(ComposeOverlay(snapshot.Image, snapshot, labelFontSize: 26), illustratedImagePath);
+        string illustratedImageName = Path.GetFileName(illustratedImagePath);
+
+        DateTimeOffset reportDate = DateTimeOffset.Now;
+        DateTimeOffset? cameraCapturedAt = snapshot.Metadata?.Camera?.CapturedAt;
+        bool hasCaptureTimestamp = cameraCapturedAt is { } captured && captured != default;
+        DateTimeOffset captureDate = hasCaptureTimestamp
+            ? cameraCapturedAt!.Value
+            : new DateTimeOffset(File.GetCreationTime(snapshot.Path));
+
+        reportHeader ??= ReportHeaderSettings.Empty;
+        var markdown = new StringBuilder();
+        AppendHeaderLine(markdown, "Организация", reportHeader.Organization);
+        AppendHeaderLine(markdown, "Лаборатория", reportHeader.Laboratory);
+        AppendHeaderLine(markdown, "Контакты", reportHeader.Contacts);
+        if (markdown.Length > 0) markdown.AppendLine();
+        markdown.AppendLine($"# Отчёт измерений — {MarkdownCell(stem)}");
+        markdown.AppendLine();
+        markdown.AppendLine($"**Описание образца:** {MarkdownCell(SampleDescription).Replace("\n", "<br>", StringComparison.Ordinal)}");
+        markdown.AppendLine();
+        markdown.AppendLine($"**Оператор:** {MarkdownCell(_identity.FullName)}");
+        markdown.AppendLine();
+        if (!string.IsNullOrWhiteSpace(_preferences.MicroscopeModel))
+        {
+            markdown.AppendLine($"**Модель микроскопа:** {MarkdownCell(_preferences.MicroscopeModel)}");
+            markdown.AppendLine();
+        }
+        markdown.AppendLine($"- **Изображение:** [{MarkdownCell(imageName)}]({Uri.EscapeDataString(imageName)})");
+        markdown.AppendLine($"- **Дата съёмки:** {captureDate.ToLocalTime():yyyy-MM-dd HH:mm:ss}{(hasCaptureTimestamp ? string.Empty : " (по дате создания файла)")}");
+        markdown.AppendLine($"- **Дата отчёта:** {reportDate:yyyy-MM-dd HH:mm:ss}");
+        markdown.AppendLine();
+        markdown.AppendLine($"![Снимок с линиями измерений]({Uri.EscapeDataString(illustratedImageName)})");
+        markdown.AppendLine();
+        markdown.AppendLine("| Фигура | Результат | Дополнительные сведения |");
+        markdown.AppendLine("|---|---|---|");
+        foreach (MeasurementResultRow row in MeasurementResultRows)
+        {
+            string details = MarkdownCell(row.Details).Replace("\n", "<br>", StringComparison.Ordinal);
+            markdown.AppendLine($"| {MarkdownCell(row.Figure)} | {MarkdownCell(row.Values)} | {details} |");
+        }
+
+        string content = markdown.ToString();
+        File.WriteAllText(reportPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        WorkspaceTabs.Add(new MarkdownReportTab(reportPath, content));
+        SelectedWorkspaceTab = WorkspaceTabs[^1];
+        Status = "Отчёт сформирован: " + Path.GetFileName(reportPath);
+    }
+
+    private static void AppendHeaderLine(StringBuilder markdown, string label, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        markdown.AppendLine($"**{label}:** {MarkdownCell(value.Trim())}");
+    }
+
+    private static string MarkdownCell(string? value) =>
+        (value ?? string.Empty).Replace("|", "\\|", StringComparison.Ordinal)
+            .Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\r", "\n", StringComparison.Ordinal);
 
     private static string CsvField(string value) =>
         "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
@@ -342,3 +424,4 @@ public sealed partial class MainViewModel
     }
 
 }
+

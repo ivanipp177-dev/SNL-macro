@@ -12,6 +12,8 @@ public sealed record StackFrameCleanup(
     IReadOnlyList<string> RemovedFolders,
     IReadOnlyList<string> FailedFolders);
 
+public sealed record RawFileCleanup(int RemovedFiles, IReadOnlyList<string> FailedFiles);
+
 public sealed record SessionEvent(
     Guid Id,
     DateTimeOffset Timestamp,

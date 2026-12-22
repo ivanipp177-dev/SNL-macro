@@ -30,7 +30,7 @@ public sealed partial class MainViewModel
     public bool IsAdmin => _identity.IsAdmin;
     public bool HasMethods => Methods.Count > 0;
     public bool IsEditingOtherEnvironment => !string.Equals(_preferencesOwnerId, _identity.Id, StringComparison.OrdinalIgnoreCase);
-    public string UserDisplayText => $"Пользователь: {_identity.UserName} ({RoleDisplayName(_identity.Role)})";
+    public string UserDisplayText => $"Пользователь: {_identity.FullName} · логин: {_identity.Login} ({RoleDisplayName(_identity.Role)})";
     public string EnvironmentDisplayText => IsEditingOtherEnvironment
         ? $"Настраивается окружение: {_environmentOwnerName}"
         : $"Окружение: {_identity.UserName}";
@@ -184,6 +184,10 @@ public sealed partial class MainViewModel
         _session.Settings.OutputDirectory = _preferences.VideoDirectory;
         _session.Settings.VideoResolution = _preferences.VideoResolution;
         _session.Settings.PhotoResolution = _preferences.PhotoResolution;
+        SelectedCodec = Codecs.First(codec => codec.Codec == _preferences.RecordingCodec);
+        FpsText = _preferences.RecordingFps.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        _session.Settings.Codec = SelectedCodec.Codec;
+        _session.Settings.RecordFps = _preferences.RecordingFps;
         FrontLensMagnifications.Clear();
         foreach (double value in _preferences.FrontLensMagnifications) FrontLensMagnifications.Add(value);
         RefreshPreviewMagnifications();

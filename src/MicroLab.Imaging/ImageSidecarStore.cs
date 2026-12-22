@@ -71,6 +71,7 @@ public static class ImageSidecarStore
         {
             SavedAt = metadata.SavedAt,
             ImageFileName = metadata.ImageFileName,
+            SampleDescription = metadata.SampleDescription,
             GraphicsFlattened = metadata.GraphicsFlattened,
             OriginalImageFileName = metadata.OriginalImageFileName,
             ImageWidth = metadata.ImageWidth,
@@ -103,6 +104,7 @@ public static class ImageSidecarStore
             SchemaVersion = ImageDocumentMetadata.CurrentSchemaVersion,
             SavedAt = payload.SavedAt,
             ImageFileName = payload.ImageFileName,
+            SampleDescription = payload.SampleDescription,
             GraphicsFlattened = payload.GraphicsFlattened,
             OriginalImageFileName = payload.OriginalImageFileName,
             ImageWidth = payload.ImageWidth,
@@ -132,6 +134,7 @@ public static class ImageSidecarStore
         public int SchemaVersion { get; set; } = ImageDocumentMetadata.CurrentSchemaVersion;
         public DateTimeOffset SavedAt { get; set; } = DateTimeOffset.Now;
         public string ImageFileName { get; set; } = string.Empty;
+        public string SampleDescription { get; set; } = string.Empty;
         public bool GraphicsFlattened { get; set; }
         public string? OriginalImageFileName { get; set; }
         public int ImageWidth { get; set; }

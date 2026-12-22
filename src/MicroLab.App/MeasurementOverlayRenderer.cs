@@ -16,7 +16,7 @@ namespace MicroLab.App;
 internal static class MeasurementOverlayRenderer
 {
     public static BitmapSource Compose(BitmapSource image, WorkspaceTab tab, double micrometersPerPixel,
-        Color lineColor, int significantDigits, double scaleBarLengthMicrometers)
+        Color lineColor, int significantDigits, double scaleBarLengthMicrometers, double labelFontSize = 13)
     {
         int width = image.PixelWidth;
         int height = image.PixelHeight;
@@ -30,7 +30,7 @@ internal static class MeasurementOverlayRenderer
                 Point end = new(line.EndX * width, line.EndY * height);
                 context.DrawLine(new Pen(new SolidColorBrush(lineColor), 2.2), start, end);
                 Point middle = new((start.X + end.X) / 2 + 9, (start.Y + end.Y) / 2 - 10);
-                DrawLabel(context, $"{Format(line.DistanceMicrometers, significantDigits)} мкм", middle, width, height);
+                DrawLabel(context, $"{Format(line.DistanceMicrometers, significantDigits)} мкм", middle, width, height, labelFontSize);
             }
 
             foreach (var circle in tab.Measurements.OfType<DomainCircleMeasurement>())
@@ -39,7 +39,7 @@ internal static class MeasurementOverlayRenderer
                 double radius = circle.RadiusFraction * width;
                 context.DrawEllipse(null, new Pen(new SolidColorBrush(lineColor), 2.2), center, radius, radius);
                 DrawLabel(context, $"R = {Format(circle.RadiusMicrometers, significantDigits)} мкм",
-                    new Point(center.X + radius + 8, center.Y - 10), width, height);
+                    new Point(center.X + radius + 8, center.Y - 10), width, height, labelFontSize);
             }
 
             foreach (var ellipse in tab.Measurements.OfType<DomainEllipseMeasurement>())
@@ -54,7 +54,7 @@ internal static class MeasurementOverlayRenderer
                     center.Y + Math.Sin(ellipse.AngleRadians) * axis1 - 10);
                 DrawLabel(context,
                     $"a = {Format(ellipse.SemiAxis1Micrometers, significantDigits)} мкм; b = {Format(ellipse.SemiAxis2Micrometers, significantDigits)} мкм",
-                    labelPoint, width, height);
+                    labelPoint, width, height, labelFontSize);
             }
 
             foreach (var contour in tab.Measurements.OfType<DomainFreeContourMeasurement>())
@@ -71,7 +71,7 @@ internal static class MeasurementOverlayRenderer
                 context.DrawGeometry(new SolidColorBrush(Color.FromArgb(24, lineColor.R, lineColor.G, lineColor.B)),
                     new Pen(new SolidColorBrush(lineColor), 2.2), geometry);
                 Point anchor = new(points.Average(point => point.X) + 8, points.Average(point => point.Y) - 10);
-                DrawLabel(context, $"S = {Format(contour.AreaMicrometersSquared, significantDigits)} мкм²", anchor, width, height);
+                DrawLabel(context, $"S = {Format(contour.AreaMicrometersSquared, significantDigits)} мкм²", anchor, width, height, labelFontSize);
             }
 
             foreach (var rectangle in tab.Measurements.OfType<DomainRectangleMeasurement>())
@@ -88,22 +88,26 @@ internal static class MeasurementOverlayRenderer
                     center.Y + Math.Sin(rectangle.AngleRadians) * halfWidth - 10);
                 DrawLabel(context,
                     $"{Format(rectangle.WidthMicrometers, significantDigits)} × {Format(rectangle.HeightMicrometers, significantDigits)} мкм",
-                    anchor, width, height);
+                    anchor, width, height, labelFontSize);
             }
 
             foreach (var polyline in tab.Measurements.OfType<DomainPolylineMeasurement>())
             {
                 if (polyline.Vertices.Length < 2) continue;
                 Point[] points = polyline.Vertices.Select(point => new Point(point.X * width, point.Y * height)).ToArray();
-                var pen = new Pen(new SolidColorBrush(lineColor), 2.2);
+                Color color = polyline.IsDisplacementCurve ? Color.FromRgb(255, 220, 0) : lineColor;
+                var pen = new Pen(new SolidColorBrush(color), 2.2);
                 for (int i = 1; i < points.Length; i++) context.DrawLine(pen, points[i - 1], points[i]);
-                Point anchor = new(points.Average(point => point.X) + 8, points.Average(point => point.Y) - 10);
-                DrawLabel(context, $"L = {Format(polyline.LengthMicrometers, significantDigits)} мкм", anchor, width, height);
+                if (!polyline.IsDisplacementCurve)
+                {
+                    Point anchor = new(points.Average(point => point.X) + 8, points.Average(point => point.Y) - 10);
+                    DrawLabel(context, $"L = {Format(polyline.LengthMicrometers, significantDigits)} мкм", anchor, width, height, labelFontSize);
+                }
             }
 
             if (tab.ScaleBarVisible && double.IsFinite(micrometersPerPixel) && micrometersPerPixel > 0 &&
                 double.IsFinite(scaleBarLengthMicrometers) && scaleBarLengthMicrometers > 0)
-                DrawScaleBar(context, tab, width, height, micrometersPerPixel, scaleBarLengthMicrometers, significantDigits);
+                DrawScaleBar(context, tab, width, height, micrometersPerPixel, scaleBarLengthMicrometers, significantDigits, labelFontSize);
         }
 
         var rendered = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
@@ -116,7 +120,7 @@ internal static class MeasurementOverlayRenderer
         Math.Cos(angle), Math.Sin(angle), -Math.Sin(angle), Math.Cos(angle), center.X, center.Y));
 
     private static void DrawScaleBar(DrawingContext context, WorkspaceTab tab, int width, int height,
-        double micrometersPerPixel, double preferredMicrometers, int significantDigits)
+        double micrometersPerPixel, double preferredMicrometers, int significantDigits, double labelFontSize)
     {
         double micrometers = preferredMicrometers;
         double length = micrometers / micrometersPerPixel;
@@ -154,13 +158,14 @@ internal static class MeasurementOverlayRenderer
         context.DrawLine(line, new Point(start.X, start.Y - 6), new Point(start.X, start.Y + 6));
         context.DrawLine(line, new Point(end.X, end.Y - 6), new Point(end.X, end.Y + 6));
         DrawLabel(context, $"{Format(micrometers, significantDigits)} мкм",
-            new Point(start.X + length / 2 - 26, start.Y - 26), width, height);
+            new Point(start.X + length / 2 - 26, start.Y - 26), width, height, labelFontSize);
     }
 
-    private static void DrawLabel(DrawingContext context, string value, Point location, int width, int height)
+    private static void DrawLabel(DrawingContext context, string value, Point location, int width, int height,
+        double fontSize = 13)
     {
         var text = new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"), 13, Brushes.White, 1);
+            new Typeface("Segoe UI"), fontSize, Brushes.White, 1);
         double x = Math.Clamp(location.X, 2, Math.Max(2, width - text.Width - 14));
         double y = Math.Clamp(location.Y, 2, Math.Max(2, height - text.Height - 8));
         var rect = new Rect(x, y, text.Width + 12, text.Height + 6);

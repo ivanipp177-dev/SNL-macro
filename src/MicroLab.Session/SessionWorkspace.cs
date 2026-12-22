@@ -152,6 +152,57 @@ public sealed class SessionWorkspace
         return new StackFrameCleanup(removed, failed);
     }
 
+    /// <summary>Удаляет только RAW-кадры из EDF_Stacks. В режиме всех сессий затрагивает только записи указанного оператора.</summary>
+    public static RawFileCleanup DeleteEdfRawFiles(string parentFolder, string operatorName,
+        string? currentSessionFolder, bool allSessions)
+    {
+        int removed = 0;
+        var failed = new List<string>();
+        if (string.IsNullOrWhiteSpace(parentFolder))
+            return new RawFileCleanup(removed, failed);
+
+        string? current = string.IsNullOrWhiteSpace(currentSessionFolder)
+            ? null
+            : Path.GetFullPath(currentSessionFolder);
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (allSessions && Directory.Exists(parentFolder))
+        {
+            foreach (string directory in Directory.EnumerateDirectories(parentFolder))
+            {
+                string full = Path.GetFullPath(directory);
+                SessionRecord? record = TryReadRecord(full);
+                if (record is not null && string.Equals(record.Operator, operatorName, StringComparison.OrdinalIgnoreCase))
+                    targets.Add(full);
+            }
+        }
+        else if (current is not null)
+        {
+            targets.Add(current);
+        }
+        else
+        {
+            targets.Add(Path.GetFullPath(parentFolder));
+        }
+        if (allSessions && current is not null) targets.Add(current);
+
+        foreach (string folder in targets)
+        {
+            string stacks = Path.Combine(folder, "EDF_Stacks");
+            if (!Directory.Exists(stacks)) continue;
+            IEnumerable<string> files;
+            try { files = Directory.EnumerateFiles(stacks, "*.raw", SearchOption.AllDirectories).ToArray(); }
+            catch (IOException) { failed.Add(stacks); continue; }
+            catch (UnauthorizedAccessException) { failed.Add(stacks); continue; }
+            foreach (string file in files)
+            {
+                try { File.Delete(file); removed++; }
+                catch (IOException) { failed.Add(file); }
+                catch (UnauthorizedAccessException) { failed.Add(file); }
+            }
+        }
+        return new RawFileCleanup(removed, failed);
+    }
+
     private static SessionRecord? TryReadRecord(string folder)
     {
         string path = Path.Combine(folder, "session.json");

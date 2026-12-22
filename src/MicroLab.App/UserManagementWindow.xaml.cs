@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using MicroLab.Methods.Abstractions;
 
 namespace MicroLab.App;
@@ -16,6 +18,10 @@ public partial class UserManagementWindow : Window
         _store = store;
         _methods = methods;
         DataContext = this;
+        ReportHeaderSettings header = _store.GetReportHeader();
+        OrganizationBox.Text = header.Organization;
+        LaboratoryBox.Text = header.Laboratory;
+        ContactsBox.Text = header.Contacts;
         RefreshAccounts();
     }
 
@@ -41,40 +47,36 @@ public partial class UserManagementWindow : Window
         if (!_updatingSelection) UpdateSelectionDetails();
     }
 
+    private void AccountsGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not DependencyObject source ||
+            ItemsControl.ContainerFromElement(AccountsGrid, source) is not DataGridRow ||
+            AccountsGrid.SelectedItem is null) return;
+        Edit_Click(sender, e);
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _store.SaveReportHeader(new ReportHeaderSettings(
+                OrganizationBox.Text, LaboratoryBox.Text, ContactsBox.Text));
+            DialogResult = true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Не удалось сохранить шапку отчётов: " + ex.Message,
+                "Права доступа", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void UpdateSelectionDetails()
     {
         var account = SelectedAccount;
         bool hasSelection = account is not null;
         DeleteButton.IsEnabled = account?.Role == AccessRole.User;
         EditButton.IsEnabled = hasSelection;
-        if (account is null)
-        {
-            SelectedNameText.Text = "Выберите пользователя в списке.";
-            SelectedPasswordText.Text = string.Empty;
-            SelectedMethodsText.Text = string.Empty;
-            return;
-        }
-
-        SelectedNameText.Text = $"ФИО / пользователь: {account.UserName} · Роль: {RoleText(account.Role)}";
-        SelectedPasswordText.Text = account.Role == AccessRole.Demo
-            ? "Пароль: не требуется"
-            : "Пароль: •••••••• (сохранён в защищённом виде; значение скрыто)";
-        string methodText = account.Role switch
-        {
-            AccessRole.Admin => "Все методики (права администратора)",
-            AccessRole.Demo => "Нет доступа к методикам",
-            _ => FormatMethods(account.AllowedMethodIds),
-        };
-        SelectedMethodsText.Text = "Методики: " + methodText;
-    }
-
-    private string FormatMethods(IReadOnlyList<string> ids)
-    {
-        if (ids.Count == 0) return "не назначены";
-        var names = ids.Select(id => _methods.FirstOrDefault(method =>
-                string.Equals(method.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? id)
-            .ToArray();
-        return string.Join("; ", names);
+        // Подробности учётной записи отображаются в редакторе по двойному клику.
     }
 
     private void Add_Click(object sender, RoutedEventArgs e)

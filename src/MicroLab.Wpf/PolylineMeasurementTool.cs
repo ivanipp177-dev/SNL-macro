@@ -14,8 +14,11 @@ public sealed class PolylineMeasurementTool : IMeasurementTool
     private readonly List<Point> _pendingPoints = [];
     private string? _constructionError;
     private int _draggedNodeIndex = -1;
+    private bool _isDraggingWholePolyline;
+    private Point _wholeDragStart;
+    private MeasurementPoint[]? _wholeDragVertices;
 
-    public bool IsDraggingNode => _draggedNodeIndex >= 0;
+    public bool IsDraggingNode => _draggedNodeIndex >= 0 || _isDraggingWholePolyline;
     public Guid? DraggedMeasurementId { get; private set; }
 
     public void BeginNodeDrag(Guid measurementId, DomainPolylineMeasurement polyline, int nodeIndex)
@@ -30,14 +33,35 @@ public sealed class PolylineMeasurementTool : IMeasurementTool
     public void BeginNodeDrag(DomainPolylineMeasurement polyline, int nodeIndex) =>
         BeginNodeDrag(polyline.Id, polyline, nodeIndex);
 
+    public void BeginPolylineDrag(Guid measurementId, DomainPolylineMeasurement polyline, Point anchorImage)
+    {
+        _draggedNodeIndex = -1;
+        _isDraggingWholePolyline = true;
+        DraggedMeasurementId = measurementId;
+        _wholeDragStart = anchorImage;
+        _wholeDragVertices = polyline.Vertices.ToArray();
+    }
+
     public DomainPolylineMeasurement? UpdateNodeDrag(DomainPolylineMeasurement polyline,
-        Point movingImage, double imageWidth, double imageHeight, double micrometersPerPixel) =>
-        _draggedNodeIndex < 0 ? null : UpdateDraggedMeasurement(polyline, _draggedNodeIndex,
+        Point movingImage, double imageWidth, double imageHeight, double micrometersPerPixel)
+    {
+        if (_isDraggingWholePolyline && _wholeDragVertices is { } original && imageWidth > 0 && imageHeight > 0)
+        {
+            Vector delta = movingImage - _wholeDragStart;
+            MeasurementPoint[] translated = original.Select(point => new MeasurementPoint(
+                Math.Clamp(point.X + delta.X / imageWidth, 0, 1),
+                Math.Clamp(point.Y + delta.Y / imageHeight, 0, 1))).ToArray();
+            return polyline with { Vertices = translated };
+        }
+        return _draggedNodeIndex < 0 ? null : UpdateDraggedMeasurement(polyline, _draggedNodeIndex,
             movingImage, imageWidth, imageHeight, micrometersPerPixel);
+    }
 
     public void CancelNodeDrag()
     {
         _draggedNodeIndex = -1;
+        _isDraggingWholePolyline = false;
+        _wholeDragVertices = null;
         DraggedMeasurementId = null;
     }
 
@@ -144,14 +168,18 @@ public sealed class PolylineMeasurementTool : IMeasurementTool
             return;
         }
 
-        Color color = selected ? Color.FromRgb(64, 196, 255) : context.LineColor;
+        Color color = selected ? Color.FromRgb(64, 196, 255) :
+            polyline.IsDisplacementCurve ? Color.FromRgb(255, 220, 0) : context.LineColor;
         var pen = new Pen(new SolidColorBrush(color), 2.2);
         for (int i = 1; i < points.Length; i++)
             drawingContext.DrawLine(pen, points[i - 1], points[i]);
-        Point labelAnchor = new(points.Average(point => point.X) + 8,
-            points.Average(point => point.Y) - 10);
-        context.DrawLabel(drawingContext,
-            $"L = {context.FormatMeasurement(polyline.LengthMicrometers)} мкм", labelAnchor);
+        if (!polyline.IsDisplacementCurve)
+        {
+            Point labelAnchor = new(points.Average(point => point.X) + 8,
+                points.Average(point => point.Y) - 10);
+            context.DrawLabel(drawingContext,
+                $"L = {context.FormatMeasurement(polyline.LengthMicrometers)} мкм", labelAnchor);
+        }
 
         if (selected) DrawNodes(drawingContext, points, context.PixelsPerDip);
     }

@@ -31,15 +31,27 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             _services?.GetService<ILogger<App>>()?.LogCritical(args.Exception, "Unhandled UI exception");
-            MessageBox.Show(args.Exception.Message, "SNL-macro — ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(args.Exception.Message, "nView-macro — ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
 
-        var demoAccount = _accessControl.GetAccounts().First(account => account.Role == AccessRole.Demo);
-        var identity = _accessControl.Authenticate(demoAccount.Id, password: null);
+        IReadOnlyList<AccountSummary> accounts = _accessControl.GetAccounts();
+        AccountSummary demoAccount = accounts.First(account => account.Role == AccessRole.Demo);
+        string? lastAccountId = LastLoginStore.Load();
+        AccountSummary? lastAccount = accounts.FirstOrDefault(account =>
+            string.Equals(account.Id, lastAccountId, StringComparison.OrdinalIgnoreCase));
+
+        AuthenticatedIdentity? identity = null;
+        if (lastAccount is null || lastAccount.Role == AccessRole.Demo)
+        {
+            // Preserve the current one-click Demo startup unless a non-Demo account was last used.
+            identity = _accessControl.Authenticate(lastAccount?.Id ?? demoAccount.Id, password: null);
+        }
         if (identity is null)
         {
-            var login = new LoginWindow(_accessControl);
+            // A regular account is remembered only as the selected account. Its password is
+            // still required, and no credential/token is persisted.
+            var login = new LoginWindow(_accessControl, lastAccount?.Id ?? demoAccount.Id);
             if (login.ShowDialog() != true || login.Identity is not { } selectedIdentity)
             {
                 Shutdown();
@@ -69,6 +81,7 @@ public partial class App : Application
     private void OpenMainWindow(AuthenticatedIdentity identity)
     {
         _currentIdentity = identity;
+        LastLoginStore.Save(identity.Id);
         var services = new ServiceCollection();
         services.AddLogging(builder =>
         {

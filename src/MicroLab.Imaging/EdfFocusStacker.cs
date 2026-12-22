@@ -5,6 +5,8 @@ namespace MicroLab.Imaging;
 /// <summary>Новый результат EDF; он отделён от исходного временного стека.</summary>
 public sealed record EdfProcessingStageTiming(string Stage, double DurationMilliseconds);
 
+public sealed record EdfFrameDisplacement(int FrameIndex, double X, double Y);
+
 public sealed record EdfStackedImage(
     int Width,
     int Height,
@@ -16,6 +18,7 @@ public sealed record EdfStackedImage(
     int ReferenceFrameIndex)
 {
     public string MethodName { get; init; } = "MicroLab EDF";
+    public IReadOnlyList<EdfFrameDisplacement> Displacements { get; init; } = [];
     public IReadOnlyList<EdfProcessingStageTiming> StageTimings { get; init; } = [];
 }
 

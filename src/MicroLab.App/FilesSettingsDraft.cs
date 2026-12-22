@@ -17,14 +17,19 @@ public sealed partial class FilesSettingsDraft : ObservableObject
         string sessionPrefix,
         string snapshotPrefix,
         string workingDirectory,
-        ImageFileFormat snapshotFormat)
+        string videoDirectory,
+        ImageFileFormat snapshotFormat,
+        int maximumRecentFiles)
     {
         UserName = userName;
         _sessionDirectory = sessionDirectory;
         _sessionPrefix = sessionPrefix;
         _snapshotPrefix = snapshotPrefix;
         _workingDirectory = workingDirectory;
+        _videoDirectory = videoDirectory;
         _snapshotFormat = snapshotFormat;
+        _maximumRecentFiles = Math.Clamp(maximumRecentFiles, 1, 15);
+        RecentFileCountOptions = Enumerable.Range(1, 15).ToArray();
         Formats =
         [
             new ImageFormatOption(ImageFileFormat.Png, "PNG (*.png)"),
@@ -52,11 +57,14 @@ public sealed partial class FilesSettingsDraft : ObservableObject
 
     public string UserName { get; }
     public IReadOnlyList<ImageFormatOption> Formats { get; }
+    public IReadOnlyList<int> RecentFileCountOptions { get; }
     public string SessionFolderExample => BuildSessionFolderExample();
 
     [ObservableProperty] private string _sessionDirectory;
     [ObservableProperty] private string _sessionPrefix;
     [ObservableProperty] private string _snapshotPrefix;
     [ObservableProperty] private string _workingDirectory;
+    [ObservableProperty] private string _videoDirectory;
     [ObservableProperty] private ImageFileFormat _snapshotFormat;
+    [ObservableProperty] private int _maximumRecentFiles = 10;
 }

@@ -76,6 +76,30 @@
                 </GroupBox>
             </StackPanel>
 
+            <GroupBox Header="Обратный отсчёт перед захватом" Padding="12" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="20"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Число отсчётов" Margin="0,0,0,4"/>
+                        <ComboBox ItemsSource="{Binding CountdownCountOptions}"
+                                  SelectedItem="{Binding CountdownCount}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Шаг между отсчётами, с" Margin="0,0,0,4"/>
+                        <ComboBox ItemsSource="{Binding CountdownStepOptions}"
+                                  SelectedItem="{Binding CountdownStepSeconds}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate><TextBlock Text="{Binding StringFormat={}{0:0.0} с}"/></DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                </Grid>
+            </GroupBox>
+
             <CheckBox Content="Выводить отладочную информацию" IsChecked="{Binding ShowDebugInfo}" Margin="0,0,0,8"
                       ToolTip="Показывает строку над кадром EDF, длительности стадий и размер буфера. По умолчанию выключено."/>
             <CheckBox Content="Удалять кадры стека при открытии новой сессии"

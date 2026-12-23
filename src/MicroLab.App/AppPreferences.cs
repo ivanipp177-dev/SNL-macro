@@ -51,6 +51,7 @@ internal sealed class AppPreferences
     public MeasurementResultFormat MeasurementResultFileFormat { get; set; } = MeasurementResultFormat.Markdown;
     public string? CameraProvider { get; set; }
     public string? CameraId { get; set; }
+    public List<RegisteredCamera> RegisteredCameras { get; set; } = [];
     public bool AutoExposureOnStartup { get; set; } = true;
     public double? StartupExposureMs { get; set; }
     public double? StartupGain { get; set; }
@@ -215,3 +216,5 @@ internal sealed class AppPreferences
         File.Move(temporaryPath, path, overwrite: true);
     }
 }
+
+internal sealed record RegisteredCamera(string Provider, string Model, string SerialNumber, DateTimeOffset RegisteredAt);

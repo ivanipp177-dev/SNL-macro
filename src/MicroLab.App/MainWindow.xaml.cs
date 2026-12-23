@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
@@ -111,6 +112,20 @@ public partial class MainWindow : Window
                 "Смена пользователя", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
         ((App)Application.Current).SwitchUser(this);
+    }
+
+    private void RegisterCamera_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            MessageBox.Show(this, _vm.RegisterConnectedCamera(), "Регистрация камеры",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Регистрация камеры",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void AccessControl_Click(object sender, RoutedEventArgs e)
@@ -226,6 +241,45 @@ public partial class MainWindow : Window
 
     private void GenerateMeasurementReport_Click(object sender, RoutedEventArgs e) =>
         RunFileAction(() => _vm.GenerateMeasurementReport(_accessControl.GetReportHeader()));
+
+    private void ExportReportDocx_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedWorkspaceTab is not MarkdownReportTab report) return;
+        var dialog = new SaveFileDialog
+        {
+            Title = "Экспорт отчёта в DOCX",
+            FileName = Path.GetFileNameWithoutExtension(report.Path) + ".docx",
+            DefaultExt = ".docx",
+            Filter = "Документ Word (*.docx)|*.docx",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            MarkdownDocxExporter.Export(report.Markdown, dialog.FileName, report.Path);
+            MessageBox.Show(this, "Отчёт экспортирован в DOCX:\n" + dialog.FileName,
+                "Экспорт отчёта", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Не удалось экспортировать отчёт в DOCX: " + ex.Message,
+                "Экспорт отчёта", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void PrintReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedWorkspaceTab is not MarkdownReportTab report) return;
+        var dialog = new PrintDialog();
+        if (dialog.ShowDialog() != true) return;
+        FlowDocument document = report.Document;
+        document.PageWidth = dialog.PrintableAreaWidth;
+        document.PageHeight = dialog.PrintableAreaHeight;
+        document.ColumnWidth = dialog.PrintableAreaWidth;
+        document.PagePadding = new Thickness(40);
+        dialog.PrintDocument(((IDocumentPaginatorSource)document).DocumentPaginator, report.Header);
+    }
 
     private void ExportMeasurementResults_Click(object sender, RoutedEventArgs e)
     {

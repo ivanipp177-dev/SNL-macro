@@ -7,7 +7,11 @@ namespace MicroLab.Session;
 /// <summary>A persisted folder containing session metadata and an append-only event journal.</summary>
 public sealed class SessionWorkspace
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
     private readonly object _sync = new();
     private readonly string _metadataPath;
     private readonly string _eventsPath;
@@ -235,7 +239,7 @@ public sealed class SessionWorkspace
         lock (_sync)
         {
             _events.Add(entry);
-            File.AppendAllText(_eventsPath, JsonSerializer.Serialize(entry) + Environment.NewLine);
+            File.AppendAllText(_eventsPath, JsonSerializer.Serialize(entry, JsonOptions) + Environment.NewLine, System.Text.Encoding.UTF8);
         }
         EventAdded?.Invoke(this, entry);
         return entry;

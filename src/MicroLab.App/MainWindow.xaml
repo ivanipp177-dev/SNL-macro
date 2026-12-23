@@ -164,8 +164,19 @@
             </ScrollViewer>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:MarkdownReportTab}">
-            <FlowDocumentScrollViewer Document="{Binding Document}" IsToolBarVisible="False"
-                                      VerticalScrollBarVisibility="Auto" Background="White"/>
+            <DockPanel LastChildFill="True">
+                <Border DockPanel.Dock="Top" Background="#FFF3F7FB" BorderBrush="#FFD3DFEA"
+                        BorderThickness="0,0,0,1" Padding="8,6">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Экспорт в DOCX…" Click="ExportReportDocx_Click" HorizontalAlignment="Left"
+                                Padding="12,6" Margin="0,0,8,0" ToolTip="Сохранить этот Markdown-отчёт в формате Word DOCX"/>
+                        <Button Content="Печать отчёта…" Click="PrintReport_Click" HorizontalAlignment="Left"
+                                Padding="12,6" ToolTip="Печать форматированного отчёта"/>
+                    </StackPanel>
+                </Border>
+                <FlowDocumentScrollViewer Document="{Binding Document}" IsToolBarVisible="False"
+                                          VerticalScrollBarVisibility="Auto" Background="White"/>
+            </DockPanel>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:SnapshotTab}">
             <DockPanel LastChildFill="True">
@@ -274,7 +285,7 @@
                           ToolTip="Создать следующую папку: префикс, дата и номер за сегодня"/>
                 <MenuItem Header="Завершить сеанс" Click="EndSession_Click" IsEnabled="{Binding IsSessionActive}"/>
                 <Separator/>
-                <MenuItem Header="Журнал событий..." Click="SessionEventLog_Click" IsEnabled="{Binding HasSessionHistory}"/>
+                <MenuItem Header="Открыть журнал" Click="SessionEventLog_Click" IsEnabled="{Binding HasSessionHistory}"/>
             </MenuItem>
             <MenuItem Header="Методики" ItemsSource="{Binding Methods}"
                       Visibility="{Binding HasMethods, Converter={StaticResource BoolToVis}}"
@@ -295,6 +306,8 @@
                           ToolTip="Сначала откройте камеру"
                           ToolTipService.ShowOnDisabled="True"/>
                 <Separator/>
+                <MenuItem Header="Регистрация" Click="RegisterCamera_Click"
+                          Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"/>
                 <MenuItem Header="Права доступа..." Click="AccessControl_Click"
                           Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"/>
                 <MenuItem Header="Вернуться к своему окружению" Click="ReturnToMyEnvironment_Click"
@@ -372,7 +385,7 @@
                                         </Style.Triggers>
                                     </Style>
                                 </StackPanel.Style>
-                                <Button Command="{Binding SnapshotCommand}" MinWidth="86" Padding="7,5" Margin="0,0,6,0">
+                                <Button Command="{Binding SnapshotCommand}" MinWidth="70" Padding="7,5" Margin="0,0,5,0">
                                     <StackPanel Orientation="Horizontal">
                                         <Viewbox Width="19" Height="19" Margin="0,0,7,0">
                                             <Canvas Width="24" Height="24">
@@ -385,7 +398,7 @@
                                         <TextBlock Text="Фото" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                                <Button Command="{Binding ToggleRecordCommand}" MinWidth="86" Padding="7,5" Margin="0,0,6,0">
+                                <Button Command="{Binding ToggleRecordCommand}" MinWidth="70" Padding="7,5" Margin="0,0,5,0">
                                     <StackPanel Orientation="Horizontal">
                                         <ContentControl Content="{Binding IsRecording}" Width="18" Height="18" Margin="0,0,7,0">
                                             <ContentControl.Style>
@@ -405,7 +418,7 @@
                                 <Button Command="{Binding ToggleEdfCaptureCommand}"
                                         Content="{Binding EdfCaptureButtonText}"
                                         ToolTip="{Binding EdfCaptureButtonToolTip}"
-                                        MinWidth="96" Padding="7,5"/>
+                                        MinWidth="76" Padding="7,5" Margin="0,0,5,0"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
                                         Visibility="{Binding IsSnapshotSelected, Converter={StaticResource BoolToVis}}">
@@ -459,6 +472,9 @@
                                     <CheckBox Content="Контроль пересвета" IsChecked="{Binding OverexposureHighlightEnabled}"
                                               Margin="0,5,0,0"
                                               ToolTip="Красным подсвечиваются пиксели предпросмотра, у которых хотя бы один канал RGB выше 252. Снимки и видео не изменяются."/>
+                                    <CheckBox Content="Подавление бликов" IsChecked="{Binding GlareSuppressionEnabled, Mode=TwoWay}"
+                                              Margin="0,5,0,0"
+                                              ToolTip="При нажатии «Фото» снимает короткую и базовую экспозиции и объединяет их для подавления бликов. Снимите флажок для обычного одиночного кадра."/>
 
                                 </StackPanel>
                             </StackPanel>
@@ -567,7 +583,14 @@
                                 </StackPanel>
                                 <Button DockPanel.Dock="Bottom" Content="Сгенерировать отчёт" Click="GenerateMeasurementReport_Click"
                                         IsEnabled="{Binding CanGenerateMeasurementReport}" Margin="10,0,10,10" Padding="10,6"
-                                        ToolTip="Создать Markdown-отчёт рядом с выбранным изображением и открыть его во вкладке"/>
+                                        ToolTip="Создать Markdown-отчёт для выбранного снимка, даже если измерений нет"/>
+                                <StackPanel DockPanel.Dock="Bottom" Margin="10,0,10,8">
+                                    <TextBlock Text="Заключение" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBox Text="{Binding Conclusion, UpdateSourceTrigger=LostFocus}"
+                                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="120"
+                                             VerticalScrollBarVisibility="Auto" IsEnabled="{Binding IsSnapshotSelected}"
+                                             ToolTip="Заключение будет добавлено после результатов измерений и сохранено в sidecar-метаданных снимка"/>
+                                </StackPanel>
                                 <DataGrid ItemsSource="{Binding MeasurementResultRows}" AutoGenerateColumns="False"
                                           IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
                                           HeadersVisibility="Column" GridLinesVisibility="Horizontal"
@@ -666,20 +689,6 @@
                                 </Grid>
                             </DockPanel>
                         </TabItem>
-                        <TabItem Header="Фильтр бликов">
-                            <StackPanel Margin="14">
-                                <TextBlock Text="Дихроматическая модель отражения" FontSize="15" FontWeight="SemiBold"
-                                           Foreground="#FF23466B" Margin="0,0,0,8"/>
-                                <TextBlock Text="Подавляет избыточную нейтральную составляющую ярких участков в текущем предпросмотре или отображении выбранного снимка. Исходные кадры и файлы не меняются."
-                                           TextWrapping="Wrap" Foreground="#FF59636E" Margin="0,0,0,10"/>
-                                <TextBlock Text="{Binding SpecularSuppressionLabel}" FontWeight="SemiBold"/>
-                                <Slider Minimum="0" Maximum="0.8" SmallChange="0.02" LargeChange="0.1"
-                                        Value="{Binding SpecularSuppressionStrength, Mode=TwoWay}"
-                                        ToolTip="0 — выключено; увеличение силы вычитает большую долю избыточной общей RGB-составляющей."/>
-                                <TextBlock Text="Локальный базовый уровень и edge-aware сглаживание карты вычитания уменьшают кайму, не размывая само изображение. Обработка — приближение в linearized sRGB: камера передаёт BGR8, а не линейный RAW. Начните примерно с 0,15–0,25 и сравнивайте с оригиналом."
-                                           TextWrapping="Wrap" Foreground="#FF7A6A43" Margin="0,10,0,0"/>
-                            </StackPanel>
-                        </TabItem>
                         <TabItem Header="EDF">
                             <StackPanel Margin="14">
                                 <TextBlock Text="Обработка фокусного стека" FontSize="15" FontWeight="SemiBold"
@@ -707,6 +716,37 @@
                                 <Button Command="{Binding DeleteEdfRawFilesCommand}" Content="Удалить временные файлы"
                                         HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,6"
                                         ToolTip="Удаляет только временные *.raw кадры EDF. Подтверждение будет запрошено перед удалением."/>
+                                <GroupBox Header="Подавление бликов" Padding="8" Margin="0,0,0,10"
+                                          IsEnabled="{Binding IsHdrCapturing, Converter={x:Static local:InvertBool.Instance}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="24"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="42"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="K" VerticalAlignment="Center"/>
+                                        <Slider Grid.Row="0" Grid.Column="1" Minimum="0.10" Maximum="0.80"
+                                                SmallChange="0.01" LargeChange="0.05" TickFrequency="0.01"
+                                                Value="{Binding HdrTestK, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                ToolTip="Общий коэффициент K в формуле (Ia + X·Ib)·K"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding HdrTestKLabel}"
+                                                   VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        <TextBlock Grid.Row="1" Text="X" VerticalAlignment="Center"/>
+                                        <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="10"
+                                                SmallChange="0.05" LargeChange="0.5" TickFrequency="0.5"
+                                                Value="{Binding HdrTestX, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                ToolTip="Вес короткой экспозиции Ib в формуле (Ia + X·Ib)·K"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding HdrTestXLabel}"
+                                                   VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Text="В ярких пикселях K плавно снижается до 90% базового значения: от уровня 180/255 до 255/255."
+                                                   TextWrapping="Wrap" Foreground="#FF59636E" FontSize="11" Margin="0,4,0,0"/>
+                                    </Grid>
+                                </GroupBox>
                             </StackPanel>
                         </TabItem>
                     </TabControl>

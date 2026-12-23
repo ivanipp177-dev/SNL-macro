@@ -4,6 +4,7 @@ using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -44,6 +45,7 @@ public sealed partial class MainViewModel
             _resultsTab.Measurements.CollectionChanged += OnMeasurementResultsCollectionChanged;
         RefreshMeasurementResultRows();
         OnPropertyChanged(nameof(SampleDescription));
+        OnPropertyChanged(nameof(Conclusion));
         OnPropertyChanged(nameof(CanGenerateMeasurementReport));
 
         if (_trackedViewportTab is not null)
@@ -83,27 +85,27 @@ public sealed partial class MainViewModel
             MeasurementResultRow? row = figure switch
             {
                 LineMeasurement line => new($"Линия {index}",
-                    $"{FormatLength(line.DistanceMicrometers)} мкм",
+                    FormatLength(line.DistanceMicrometers),
                     $"Наклон: {FormatAngle(GetLineAngleRadians(line))}°"),
                 CircleMeasurement circle => new($"Окружность {index}",
-                    $"R = {FormatLength(circle.RadiusMicrometers)} мкм",
-                    $"Площадь: {FormatArea(Math.PI * circle.RadiusMicrometers * circle.RadiusMicrometers)} мкм²\n" +
-                    $"Периметр: {FormatLength(2 * Math.PI * circle.RadiusMicrometers)} мкм"),
+                    $"R = {FormatLength(circle.RadiusMicrometers)}",
+                    $"Площадь: {FormatArea(Math.PI * circle.RadiusMicrometers * circle.RadiusMicrometers)}\n" +
+                    $"Периметр: {FormatLength(2 * Math.PI * circle.RadiusMicrometers)}"),
                 EllipseMeasurement ellipse => new($"Эллипс {index}",
-                    $"{FormatLength(2 * ellipse.SemiAxis1Micrometers)} × {FormatLength(2 * ellipse.SemiAxis2Micrometers)} мкм",
+                    $"{FormatLength(2 * ellipse.SemiAxis1Micrometers)} × {FormatLength(2 * ellipse.SemiAxis2Micrometers)}",
                     $"Угол: {FormatAngle(ellipse.AngleRadians)}°\n" +
-                    $"Площадь: {FormatArea(Math.PI * ellipse.SemiAxis1Micrometers * ellipse.SemiAxis2Micrometers)} мкм²\n" +
-                    $"Периметр: {FormatLength(EllipsePerimeter(ellipse.SemiAxis1Micrometers, ellipse.SemiAxis2Micrometers))} мкм"),
+                    $"Площадь: {FormatArea(Math.PI * ellipse.SemiAxis1Micrometers * ellipse.SemiAxis2Micrometers)}\n" +
+                    $"Периметр: {FormatLength(EllipsePerimeter(ellipse.SemiAxis1Micrometers, ellipse.SemiAxis2Micrometers))}"),
                 FreeContourMeasurement contour => new($"Контур {index}",
-                    $"Площадь: {FormatArea(contour.AreaMicrometersSquared)} мкм²",
-                    $"Периметр: {FormatContourPerimeter(contour)} мкм"),
+                    $"Площадь: {FormatArea(contour.AreaMicrometersSquared)}",
+                    $"Периметр: {FormatContourPerimeter(contour)}"),
                 RectangleMeasurement rectangle => new($"Прямоугольник {index}",
-                    $"{FormatLength(rectangle.WidthMicrometers)} × {FormatLength(rectangle.HeightMicrometers)} мкм",
+                    $"{FormatLength(rectangle.WidthMicrometers)} × {FormatLength(rectangle.HeightMicrometers)}",
                     $"Наклон: {FormatAngle(rectangle.AngleRadians)}°\n" +
-                    $"Площадь: {FormatArea(rectangle.WidthMicrometers * rectangle.HeightMicrometers)} мкм²\n" +
-                    $"Периметр: {FormatLength(2 * (rectangle.WidthMicrometers + rectangle.HeightMicrometers))} мкм"),
+                    $"Площадь: {FormatArea(rectangle.WidthMicrometers * rectangle.HeightMicrometers)}\n" +
+                    $"Периметр: {FormatLength(2 * (rectangle.WidthMicrometers + rectangle.HeightMicrometers))}"),
                 PolylineMeasurement polyline => new($"Ломаная {index}",
-                    $"{FormatLength(polyline.LengthMicrometers)} мкм", ""),
+                    FormatLength(polyline.LengthMicrometers), ""),
                 _ => null,
             };
             if (row is not null) MeasurementResultRows.Add(row);
@@ -151,8 +153,10 @@ public sealed partial class MainViewModel
         return Math.PI * sum * (1 + 3 * h / (10 + Math.Sqrt(4 - 3 * h)));
     }
 
-    private string FormatLength(double value) => FormatMeasurementValue(value);
-    private string FormatArea(double value) => FormatMeasurementValue(value);
+    private string FormatLength(double value) => MeasurementUnitFormatter.Length(value,
+        _preferences.MeasurementSignificantDigits);
+    private string FormatArea(double value) => MeasurementUnitFormatter.Area(value,
+        _preferences.MeasurementSignificantDigits);
     private string FormatAngle(double radians)
     {
         double degrees = radians * 180 / Math.PI % 180;
@@ -207,9 +211,6 @@ public sealed partial class MainViewModel
     {
         if (SelectedWorkspaceTab is not SnapshotTab snapshot)
             throw new InvalidOperationException("Выберите снимок, для которого нужно сформировать отчёт.");
-        if (MeasurementResultRows.Count == 0)
-            throw new InvalidOperationException("Нет измерений для отчёта.");
-
         string imageName = Path.GetFileName(snapshot.Path);
         string directory = Path.GetDirectoryName(Path.GetFullPath(snapshot.Path))!;
         string stem = Path.GetFileNameWithoutExtension(snapshot.Path);
@@ -218,10 +219,14 @@ public sealed partial class MainViewModel
             reportPath = Path.Combine(directory, $"{stem}_{suffix}.md");
 
         string reportStem = Path.GetFileNameWithoutExtension(reportPath);
-        string illustratedImagePath = Path.Combine(directory, reportStem + "_with_measurements.png");
+        string illustratedStem = GetMeasurementOverlayFileStem(reportStem);
+        string illustratedImagePath = Path.Combine(directory, illustratedStem + "_wm.png");
         for (int suffix = 2; File.Exists(illustratedImagePath); suffix++)
-            illustratedImagePath = Path.Combine(directory, $"{reportStem}_with_measurements_{suffix}.png");
-        SaveBitmap(ComposeOverlay(snapshot.Image, snapshot, labelFontSize: 26), illustratedImagePath);
+            illustratedImagePath = Path.Combine(directory, $"{illustratedStem}_wm_{suffix}.png");
+        double overlayScale = double.IsFinite(snapshot.ZoomFactor) && snapshot.ZoomFactor > 0
+            ? Math.Clamp(1.0 / snapshot.ZoomFactor, 0.25, 20.0)
+            : 1.0;
+        SaveBitmap(ComposeOverlay(snapshot.Image, snapshot, annotationScale: overlayScale), illustratedImagePath);
         string illustratedImageName = Path.GetFileName(illustratedImagePath);
 
         DateTimeOffset reportDate = DateTimeOffset.Now;
@@ -237,7 +242,7 @@ public sealed partial class MainViewModel
         AppendHeaderLine(markdown, "Лаборатория", reportHeader.Laboratory);
         AppendHeaderLine(markdown, "Контакты", reportHeader.Contacts);
         if (markdown.Length > 0) markdown.AppendLine();
-        markdown.AppendLine($"# Отчёт измерений — {MarkdownCell(stem)}");
+        markdown.AppendLine($"## Отчёт измерений — {MarkdownCell(stem)}");
         markdown.AppendLine();
         markdown.AppendLine($"**Описание образца:** {MarkdownCell(SampleDescription).Replace("\n", "<br>", StringComparison.Ordinal)}");
         markdown.AppendLine();
@@ -261,12 +266,25 @@ public sealed partial class MainViewModel
             string details = MarkdownCell(row.Details).Replace("\n", "<br>", StringComparison.Ordinal);
             markdown.AppendLine($"| {MarkdownCell(row.Figure)} | {MarkdownCell(row.Values)} | {details} |");
         }
+        markdown.AppendLine();
+        markdown.AppendLine("### Заключение");
+        markdown.AppendLine();
+        if (!string.IsNullOrWhiteSpace(Conclusion))
+            markdown.AppendLine(MarkdownCell(Conclusion).Replace("\n", "<br>", StringComparison.Ordinal));
 
         string content = markdown.ToString();
         File.WriteAllText(reportPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         WorkspaceTabs.Add(new MarkdownReportTab(reportPath, content));
         SelectedWorkspaceTab = WorkspaceTabs[^1];
         Status = "Отчёт сформирован: " + Path.GetFileName(reportPath);
+    }
+
+    private static string GetMeasurementOverlayFileStem(string reportStem)
+    {
+        Match match = Regex.Match(reportStem, @"^EDF_Result_(20\d{6}_\d{6})_\d+(_\d+)?$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!match.Success) return reportStem;
+        return "EDF_" + match.Groups[1].Value[2..] + match.Groups[2].Value;
     }
 
     private static void AppendHeaderLine(StringBuilder markdown, string label, string? value)

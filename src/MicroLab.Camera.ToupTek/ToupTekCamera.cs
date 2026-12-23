@@ -56,7 +56,7 @@ public sealed class ToupTekCameraProvider : ICameraProvider
     }
 }
 
-public sealed class ToupTekCamera : ICamera, ICameraImageControls, ICameraOrientation
+public sealed class ToupTekCamera : ICamera, ICameraImageControls, ICameraOrientation, ICameraIdentity
 {
     private readonly Toupcam _cam;
     private readonly object _lock = new();
@@ -82,7 +82,17 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls, ICameraOrient
     }
 
     public CameraInfo Info { get; }
+    public string Model => Info.Name;
+    public string SerialNumber => ReadSerialNumber(_cam);
     public Resolution? CurrentResolution { get; private set; }
+
+    private static string ReadSerialNumber(Toupcam camera)
+    {
+        // В .NET-обёртке ToupCam get_SerialNumber экспортирован как свойство SerialNumber.
+        string? serial = camera.GetType().GetProperty("SerialNumber")?.GetValue(camera)?.ToString()?.Trim();
+        if (!string.IsNullOrWhiteSpace(serial)) return serial;
+        throw new InvalidOperationException("ToupCam SDK не вернул серийный номер камеры.");
+    }
     public bool IsRunning => _running;
     public FrameLease? AcquireLatestFrame()
     {

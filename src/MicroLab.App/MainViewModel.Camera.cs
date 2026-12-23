@@ -70,6 +70,9 @@ public sealed partial class MainViewModel
     [ObservableProperty] private bool _isEdfPreprocessing;
     [ObservableProperty] private bool _isEdfSaving;
     [ObservableProperty] private bool _isHdrCapturing;
+    [ObservableProperty] private double _hdrTestK = HdrHighlightFusion.DefaultK;
+    [ObservableProperty] private double _hdrTestX = HdrHighlightFusion.DefaultX;
+    [ObservableProperty] private bool _glareSuppressionEnabled;
     [ObservableProperty] private bool _excludeCoincidentEdfFrames;
     [ObservableProperty] private bool _isEdfDisplacementCurveVisible;
 
@@ -107,10 +110,36 @@ public sealed partial class MainViewModel
     public double EdfCaptureProgress => _edfCaptureMaxFrames <= 0
         ? 0
         : Math.Clamp(EdfCapturedFrameCount * 100.0 / _edfCaptureMaxFrames, 0, 100);
-    public string HdrCaptureButtonText => IsHdrCapturing ? "HDR…" : "HDR";
+    public string HdrCaptureButtonText => IsHdrCapturing ? "HDR…" : "HDR-тест";
+    public string HdrTestKLabel => HdrTestK.ToString("0.00", CultureInfo.CurrentCulture);
+    public string HdrTestXLabel => HdrTestX.ToString("0.00", CultureInfo.CurrentCulture);
+
+    partial void OnHdrTestKChanged(double value) => OnPropertyChanged(nameof(HdrTestKLabel));
+    partial void OnHdrTestXChanged(double value) => OnPropertyChanged(nameof(HdrTestXLabel));
+    partial void OnGlareSuppressionEnabledChanged(bool value) => SnapshotCommand.NotifyCanExecuteChanged();
     public IReadOnlyList<EdfFrameData> EdfCapturedFrames
     {
         get { lock (_edfCaptureGate) return _edfCapturedFrames.ToArray(); }
+    }
+
+    public string RegisterConnectedCamera()
+    {
+        if (!_identity.IsAdmin) throw new UnauthorizedAccessException("Регистрация камеры доступна только Admin.");
+        if (_session.Camera is null && SelectedCamera is not null) OpenCommand.Execute(null);
+        var camera = _session.Camera;
+        if (camera is not ICameraIdentity identity)
+            throw new InvalidOperationException("Сначала подключите камеру ToupTek и откройте видеопоток.");
+
+        string serial = identity.SerialNumber;
+        if (string.IsNullOrWhiteSpace(serial))
+            throw new InvalidOperationException("Камера не вернула серийный номер.");
+        var entry = new RegisteredCamera(camera.Info.Provider, identity.Model.Trim(), serial.Trim(), DateTimeOffset.Now);
+        _preferences.RegisteredCameras.RemoveAll(c =>
+            string.Equals(c.Provider, entry.Provider, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(c.SerialNumber, entry.SerialNumber, StringComparison.OrdinalIgnoreCase));
+        _preferences.RegisteredCameras.Add(entry);
+        _preferences.Save();
+        return $"Камера зарегистрирована.\nМодель: {entry.Model}\nS/N: {entry.SerialNumber}";
     }
 
     private bool CanOpen() => SelectedCamera is not null && !IsRecording && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing && !IsEdfSaving;
@@ -276,14 +305,6 @@ public sealed partial class MainViewModel
         ApplyColorAdjustment();
     }
 
-    partial void OnSpecularSuppressionStrengthChanged(double value)
-    {
-        OnPropertyChanged(nameof(SpecularSuppressionLabel));
-        float strength = (float)Math.Clamp(value, 0, 0.8);
-        Presenter.SetSpecularSuppressionStrength(strength);
-        RefreshSelectedSnapshotColorAdjustment();
-    }
-
     private ColorAdjustment CurrentColorAdjustment => new(Tone, Saturation, Brightness, Contrast, Gamma);
 
     private void ApplyColorAdjustment()
@@ -297,7 +318,7 @@ public sealed partial class MainViewModel
     {
         if (SelectedWorkspaceTab is not SnapshotTab snapshot) return;
         snapshot.DisplayImage = ColorAdjustmentProcessor.TransformBitmapSource(
-            snapshot.Image, adjustment ?? CurrentColorAdjustment, (float)Math.Clamp(SpecularSuppressionStrength, 0, 0.8));
+            snapshot.Image, adjustment ?? CurrentColorAdjustment);
     }
 
     partial void OnExposureSliderValueChanged(double value)
@@ -386,10 +407,17 @@ public sealed partial class MainViewModel
         NotifyState();
     }
 
-    private bool CanSnapshot() => IsOpen && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing;
+    private bool CanSnapshot() => IsOpen && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing &&
+        (!GlareSuppressionEnabled || CanCaptureHdr());
 
     [RelayCommand(CanExecute = nameof(CanSnapshot))]
-    private void Snapshot() => SaveCurrentFrame();
+    private async Task Snapshot()
+    {
+        if (GlareSuppressionEnabled)
+            await CaptureHdr();
+        else
+            SaveCurrentFrame();
+    }
 
     private bool CanCaptureHdr()
     {
@@ -430,10 +458,17 @@ public sealed partial class MainViewModel
             return;
         }
         ushort fixedGain = previousGain;
+        double hdrK = HdrTestK;
+        double hdrX = HdrTestX;
+        double hdrMinK = hdrK * HdrHighlightFusion.MinimumKRatio;
 
         IsHdrCapturing = true;
         RefreshEdfCaptureState();
         var captured = new List<HdrCapturedFrame>(exposures.Length);
+        var frameCaptureDurationsMs = new List<double>(exposures.Length);
+        var pairCaptureTimer = Stopwatch.StartNew();
+        double pairCaptureDurationMs = 0;
+        double fusionDurationMs = 0;
         try
         {
             controls.AutoExposure = false;
@@ -451,18 +486,29 @@ public sealed partial class MainViewModel
                 _syncing = false;
                 Status = $"HDR: кадр {index + 1}/{exposures.Length}, выдержка {exposureUs / 1000.0:0.###} мс, усиление {fixedGain}%…";
                 await Task.Delay(250);
+                var frameTimer = Stopwatch.StartNew();
                 HdrCapturedFrame frame = await Task.Run(() => CaptureHdrSourceFrame(fixedGain, exposureUs));
+                frameTimer.Stop();
+                frameCaptureDurationsMs.Add(frameTimer.Elapsed.TotalMilliseconds);
                 if (captured.Count > 0 && (frame.Width != captured[0].Width || frame.Height != captured[0].Height ||
                                            frame.Format != captured[0].Format))
                     throw new InvalidOperationException("Разрешение или формат кадров изменился во время HDR-съёмки.");
                 captured.Add(frame);
             }
 
-            HdrFusionResult result = await Task.Run(() => HdrExposureFusion.Merge(captured.Select(frame =>
-                new HdrExposureFrame(frame.Width, frame.Height, frame.Format, frame.Stride,
-                    frame.GainPercent, frame.ExposureTimeUs, frame.Pixels)).ToArray()));
+            pairCaptureTimer.Stop();
+            pairCaptureDurationMs = pairCaptureTimer.Elapsed.TotalMilliseconds;
+            var fusionTimer = Stopwatch.StartNew();
+            HdrExposureFrame shortFrame = new(captured[0].Width, captured[0].Height, captured[0].Format,
+                captured[0].Stride, captured[0].GainPercent, captured[0].ExposureTimeUs, captured[0].Pixels);
+            HdrCapturedFrame baseSource = captured[1];
+            HdrExposureFrame baseFrame = new(baseSource.Width, baseSource.Height, baseSource.Format,
+                baseSource.Stride, baseSource.GainPercent, baseSource.ExposureTimeUs, baseSource.Pixels);
+            HdrFusionResult result = await Task.Run(() => HdrHighlightFusion.Merge(baseFrame, shortFrame, hdrK, hdrX));
             BitmapSource bitmap = CreateHdrBitmap(result);
             bitmap.Freeze();
+            fusionTimer.Stop();
+            fusionDurationMs = fusionTimer.Elapsed.TotalMilliseconds;
             HdrCapturedFrame source = captured[exposures.Length / 2];
             CalibrationLookup calibration = FindCalibrationLookup(result.Width, result.Height,
                 CurrentObjectiveMagnification, null, camera.Info.Id);
@@ -483,15 +529,21 @@ public sealed partial class MainViewModel
             };
             string exposureLabel = string.Join(" / ", exposures.Select(value =>
                 $"{(value / 1000.0).ToString("0.###", CultureInfo.CurrentCulture)} мс"));
+            string frameTimesLabel = string.Join(" / ", frameCaptureDurationsMs.Select(value =>
+                value.ToString("0", CultureInfo.CurrentCulture) + " мс"));
+            string captureTiming = $"Захват пары: {pairCaptureDurationMs.ToString("0", CultureInfo.CurrentCulture)} мс " +
+                $"(получение кадров: {frameTimesLabel}); слияние: {fusionDurationMs.ToString("0", CultureInfo.CurrentCulture)} мс.";
             var tab = new SnapshotTab(path, bitmap, metadata)
             {
-                ProcessingSummary = $"HDR для подавления бликов: выдержки {exposureLabel}; усиление не менялось ({fixedGain}%). " +
-                    "Результат получен локальным слиянием двух кадров.",
+                ShowProcessingDetails = true,
+                ProcessingSummary = $"Пробное HDR-снижение бликов: выдержки {exposureLabel}; усиление не менялось ({fixedGain}%). " +
+                    $"Слияние (Ia+{hdrX:0.00}×Ib)×K, базовый K={hdrK:0.00}; минимальный K в светах={hdrMinK:0.00}. " +
+                    captureTiming,
             };
             WorkspaceTabs.Add(tab);
             SelectedWorkspaceTab = tab;
             OnPropertyChanged(nameof(SelectedImageInfo));
-            Status = $"HDR готов: выдержки {exposureLabel}, усиление {fixedGain}%.";
+            Status = $"HDR готов: выдержки {exposureLabel}, усиление {fixedGain}%. {captureTiming}";
             RecordSessionEvent("hdr", Status);
         }
         catch (Exception ex)
@@ -636,7 +688,7 @@ public sealed partial class MainViewModel
         int maxFrames = highResolution ? _preferences.EdfMaxFramesHigh : _preferences.EdfMaxFramesLow;
         int intervalMs = highResolution ? _preferences.EdfIntervalHighMs : _preferences.EdfIntervalLowMs;
         string resolutionClass = highResolution ? "высокое" : "низкое";
-        _edfGlareFusionActive = GlareSuppressionEnabled;
+        _edfGlareFusionActive = false;
         _edfSkipNextExposureFrame = false;
         _edfPendingBaseFrame = null;
         if (_edfGlareFusionActive)

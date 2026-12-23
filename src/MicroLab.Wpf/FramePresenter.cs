@@ -20,7 +20,6 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     private ICamera? _camera;
     private WriteableBitmap? _bitmap;
     private ColorAdjustment _colorAdjustment = ColorAdjustment.Neutral;
-    private float _specularStrength;
     private bool _overexposureHighlightEnabled;
     private byte[]? _highlightBuffer;
     private long _lastColorRenderTick;
@@ -46,15 +45,6 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
     {
         if (_colorAdjustment == adjustment) return;
         _colorAdjustment = adjustment;
-        if (_camera is not null) QueueRender();
-    }
-
-    /// <summary>Устанавливает силу экспериментального подавления зеркальной составляющей только для отображения.</summary>
-    public void SetSpecularSuppressionStrength(float strength)
-    {
-        strength = float.IsFinite(strength) ? Math.Clamp(strength, 0f, 0.8f) : 0f;
-        if (Math.Abs(_specularStrength - strength) < 0.0001f) return;
-        _specularStrength = strength;
         if (_camera is not null) QueueRender();
     }
 
@@ -123,8 +113,7 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
         }
 
         ColorAdjustment adjustment = _colorAdjustment;
-        float specularStrength = _specularStrength;
-        if (adjustment.IsNeutral && specularStrength <= 0.001f)
+        if (adjustment.IsNeutral)
         {
             try
             {
@@ -170,14 +159,14 @@ public sealed class FramePresenter : INotifyPropertyChanged, IDisposable
             try
             {
                 ColorAdjustmentProcessor.Transform(frame.Data, adjustedData.Buffer, frame.Width, frame.Height,
-                    frame.Stride, frame.Format, adjustment, specularStrength);
+                    frame.Stride, frame.Format, adjustment);
                 DispatcherOperation operation = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
                 {
                     bool staleAdjustment = false;
                     try
                     {
                         staleAdjustment = ReferenceEquals(camera, _camera) &&
-                            (adjustment != _colorAdjustment || Math.Abs(specularStrength - _specularStrength) > 0.0001f);
+                            adjustment != _colorAdjustment;
                         if (!staleAdjustment && ReferenceEquals(camera, _camera) && frame.Sequence > ShownSequence)
                             WriteFrame(frame, adjustedData.Buffer);
                     }

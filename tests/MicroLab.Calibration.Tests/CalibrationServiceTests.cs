@@ -63,26 +63,16 @@ public sealed class CalibrationServiceTests
             service.Validate(CreateContext(), FullHd).Status);
     }
 
-    [Fact]
-    public void RejectsCalibrationFromDifferentCamera()
+    [Theory]
+    [InlineData("camera-2", 20)]
+    [InlineData("camera-1", 40)]
+    public void RejectsCalibrationFromDifferentCameraOrObjective(string cameraId, int objective)
     {
         var service = new CalibrationService([CreateRecord(Hd)]);
-        var context = CreateContext(cameraId: "camera-2", objective: 20);
+        var context = CreateContext(cameraId: cameraId, objective: objective);
 
         Assert.False(service.IsCalibrationValid(context, Hd));
         Assert.Null(service.GetScaleForCurrentMode(context, Hd));
-    }
-
-    [Fact]
-    public void AllowsObjectiveExtrapolationForSameCamera()
-    {
-        var service = new CalibrationService([CreateRecord(Hd, objective: 20)]);
-        var context = CreateContext(cameraId: "camera-1", objective: 40);
-
-        Assert.True(service.IsCalibrationValid(context, Hd));
-        Assert.NotNull(service.GetScaleForCurrentMode(context, Hd));
-        Assert.Equal(CalibrationValidityStatus.AssumedResolutionRescaling,
-            service.Validate(context, Hd).Status);
     }
 
     [Fact]

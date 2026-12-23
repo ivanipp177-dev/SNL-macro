@@ -31,10 +31,19 @@ internal static class MarkdownReportDocumentBuilder
             string line = lines[i];
             if (string.IsNullOrWhiteSpace(line)) { i++; continue; }
 
-            if (line.StartsWith("# ", StringComparison.Ordinal))
+            if (line.StartsWith("### ", StringComparison.Ordinal) || line.StartsWith("## ", StringComparison.Ordinal) ||
+                line.StartsWith("# ", StringComparison.Ordinal))
             {
-                var heading = new Paragraph { FontSize = 23, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 16) };
-                AddInline(heading.Inlines, line[2..], reportPath);
+                int level = line.StartsWith("### ", StringComparison.Ordinal) ? 3 :
+                    line.StartsWith("## ", StringComparison.Ordinal) ? 2 : 1;
+                int prefixLength = level + 1;
+                var heading = new Paragraph
+                {
+                    FontSize = level switch { 1 => 23, 2 => 18, _ => 15 },
+                    FontWeight = FontWeights.Bold,
+                    Margin = new Thickness(0, 0, 0, level == 1 ? 16 : 10),
+                };
+                AddInline(heading.Inlines, line[prefixLength..], reportPath);
                 document.Blocks.Add(heading);
                 i++;
                 continue;

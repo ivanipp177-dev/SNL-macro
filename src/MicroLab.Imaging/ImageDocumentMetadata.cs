@@ -13,6 +13,7 @@ public sealed class ImageDocumentMetadata
     public DateTimeOffset SavedAt { get; set; } = DateTimeOffset.Now;
     public string ImageFileName { get; set; } = string.Empty;
     public string SampleDescription { get; set; } = string.Empty;
+    public string Conclusion { get; set; } = string.Empty;
     public bool GraphicsFlattened { get; set; }
     /// <summary>Relative companion image with clean pixels, present when graphics are flattened into the main file.</summary>
     public string? OriginalImageFileName { get; set; }

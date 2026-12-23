@@ -316,7 +316,8 @@ public sealed partial class MainViewModel
         }
     }
 
-    private BitmapSource ComposeOverlay(BitmapSource image, WorkspaceTab tab, double labelFontSize = 13)
+    private BitmapSource ComposeOverlay(BitmapSource image, WorkspaceTab tab, double labelFontSize = 13,
+        double annotationScale = 1)
     {
         if (tab.Measurements.Count == 0 && !tab.ScaleBarVisible) return image;
         int objective = tab is SnapshotTab snapshotWithMetadata &&
@@ -329,7 +330,8 @@ public sealed partial class MainViewModel
             (tab as SnapshotTab)?.Metadata?.Camera?.DeviceId ?? _session.Camera?.Info.Id ?? SelectedCamera?.Id);
         double micrometersPerPixel = ToUniformScale(lookup.Scale);
         return MeasurementOverlayRenderer.Compose(image, tab, micrometersPerPixel,
-            MeasurementLineColor, MeasurementSignificantDigits, ScaleBarLengthMicrometers, labelFontSize);
+            MeasurementLineColor, MeasurementSignificantDigits, ScaleBarLengthMicrometers,
+            labelFontSize, annotationScale);
     }
 
     private ImageDocumentMetadata CreateImageDocumentMetadata(

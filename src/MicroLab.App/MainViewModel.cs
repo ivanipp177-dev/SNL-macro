@@ -147,7 +147,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private double _brightness;
     [ObservableProperty] private double _contrast = 100;
     [ObservableProperty] private double _gamma = 1;
-    [ObservableProperty] private double _specularSuppressionStrength;
     [ObservableProperty] private double _exposureMs;
     [ObservableProperty] private double _exposureSliderValue;
     [ObservableProperty] private double _exposureMinMs;
@@ -161,7 +160,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _overexposureHighlightEnabled;
     [ObservableProperty] private string _whiteBalanceRunStatus = "Не запускался";
     [ObservableProperty] private bool _cameraTestOverlayVisible;
-    [ObservableProperty] private bool _glareSuppressionEnabled;
     [ObservableProperty] private bool _deleteEdfAllSessions;
 
     public bool IsOpen => _session.Camera is not null;
@@ -182,7 +180,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged();
         }
     }
-    public bool CanGenerateMeasurementReport => SelectedWorkspaceTab is SnapshotTab && HasMeasurementResults;
+    public string Conclusion
+    {
+        get => (SelectedWorkspaceTab as SnapshotTab)?.Metadata?.Conclusion ?? string.Empty;
+        set
+        {
+            if (SelectedWorkspaceTab is not SnapshotTab snapshot) return;
+            string conclusion = value ?? string.Empty;
+            ImageDocumentMetadata metadata = snapshot.Metadata ?? CreateImageDocumentMetadata(
+                snapshot.Path, snapshot, snapshot.Image.PixelWidth, snapshot.Image.PixelHeight, frame: null);
+            if (string.Equals(metadata.Conclusion, conclusion, StringComparison.Ordinal)) return;
+            metadata.Conclusion = conclusion;
+            snapshot.Metadata = metadata;
+            try { ImageSidecarStore.Save(snapshot.Path, metadata); }
+            catch (Exception ex) { Warning = "Не удалось сохранить заключение: " + ex.Message; }
+            OnPropertyChanged();
+        }
+    }
+    public bool CanGenerateMeasurementReport => SelectedWorkspaceTab is SnapshotTab;
     public string WhiteBalanceSupportText => WhiteBalanceSupported ? "Да" : "Нет";
     public bool IsStereoMicroscope => true;
     public bool IsRecording => _session.IsRecording;
@@ -197,7 +212,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string BrightnessLabel => $"Яркость: {Brightness:0}";
     public string ContrastLabel => $"Контраст, %: {Contrast:0}";
     public string GammaLabel => $"Гамма-коррекция: {Gamma:0.0}";
-    public string SpecularSuppressionLabel => $"Подавление бликов: {SpecularSuppressionStrength:0.00}";
     public bool IsSnapshotSelected => SelectedWorkspaceTab is SnapshotTab;
     public MeasurementToolKind ActiveMeasurementTool =>
         IsLineMeasurementMode ? MeasurementToolKind.Line :

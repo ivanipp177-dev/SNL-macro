@@ -10,6 +10,6 @@ public sealed record EdfCaptureFrame(
     int Stride,
     long Sequence,
     DateTimeOffset Timestamp,
-    int ZoomMagnification,
+    double ZoomMagnification,
     double FrontLensMagnification,
     byte[] Pixels);

@@ -10,6 +10,10 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\src\MicroLab.App\AccessControl.cs" Link="App\AccessControl.cs" />
+    <Compile Include="..\..\src\MicroLab.App\CorruptStorageBackup.cs" Link="App\CorruptStorageBackup.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\MicroLab.Core\MicroLab.Core.csproj" />
     <ProjectReference Include="..\..\src\MicroLab.Capture\MicroLab.Capture.csproj" />
     <ProjectReference Include="..\..\src\MicroLab.Recording\MicroLab.Recording.csproj" />

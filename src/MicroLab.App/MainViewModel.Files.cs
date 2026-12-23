@@ -320,7 +320,7 @@ public sealed partial class MainViewModel
         double annotationScale = 1)
     {
         if (tab.Measurements.Count == 0 && !tab.ScaleBarVisible) return image;
-        int objective = tab is SnapshotTab snapshotWithMetadata &&
+        double objective = tab is SnapshotTab snapshotWithMetadata &&
             snapshotWithMetadata.Metadata is { ObjectiveMagnification: > 0 } metadata
                 ? metadata.ObjectiveMagnification
                 : CurrentObjectiveMagnification;
@@ -338,7 +338,7 @@ public sealed partial class MainViewModel
         string path, WorkspaceTab? tab, int width, int height, Frame? frame)
     {
         var savedMetadata = (tab as SnapshotTab)?.Metadata;
-        int objective = savedMetadata is { ObjectiveMagnification: > 0 }
+        double objective = savedMetadata is { ObjectiveMagnification: > 0 }
             ? savedMetadata.ObjectiveMagnification
             : CurrentObjectiveMagnification;
         var lookup = FindCalibrationLookup(width, height, objective, savedMetadata,

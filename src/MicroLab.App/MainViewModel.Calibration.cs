@@ -25,6 +25,10 @@ namespace MicroLab.App;
 
 public sealed partial class MainViewModel
 {
+    [ObservableProperty] private IReadOnlyList<CalibrationMark> _calibrationMarks = Array.Empty<CalibrationMark>();
+
+    public void SetCalibrationMarks(IEnumerable<CalibrationMark> marks) => CalibrationMarks = marks.ToArray();
+
     public BitmapSource? GetCalibrationImage()
     {
         EnsureAdminCalibrationAccess();
@@ -43,15 +47,21 @@ public sealed partial class MainViewModel
         return bitmap;
     }
 
-    public string? GetCalibrationCameraId() =>
-        (SelectedWorkspaceTab as SnapshotTab)?.Metadata?.CalibrationKey?.CameraId ??
-        (SelectedWorkspaceTab as SnapshotTab)?.Metadata?.Camera?.DeviceId ??
-        _session.Camera?.Info.Id ?? SelectedCamera?.Id;
+    public string? GetCalibrationCameraId()
+    {
+        if (SelectedWorkspaceTab is SnapshotTab snapshot)
+            return snapshot.Metadata?.CalibrationKey?.CameraId ?? snapshot.Metadata?.Camera?.DeviceId ??
+                _session.Camera?.Info.Id ?? SelectedCamera?.Id;
+        return _session.Camera is ICameraIdentity identity
+            ? identity.SerialNumber
+            : _session.Camera?.Info.Id ?? SelectedCamera?.Id;
+    }
 
     public IReadOnlyList<Resolution> GetCalibrationSupportedResolutions()
     {
         string? cameraId = GetCalibrationCameraId();
-        CameraInfo? info = _session.Camera?.Info is { } active && active.Id == cameraId
+        CameraInfo? info = _session.Camera?.Info is { } active &&
+            (active.Id == cameraId || _session.Camera is ICameraIdentity identity && identity.SerialNumber == cameraId)
             ? active
             : Cameras.FirstOrDefault(camera => camera.Id == cameraId);
         if (info is not null) return info.Resolutions;
@@ -59,6 +69,8 @@ public sealed partial class MainViewModel
             ? [new Resolution(0, snapshot.Image.PixelWidth, snapshot.Image.PixelHeight)]
             : Array.Empty<Resolution>();
     }
+
+    public double? CurrentCMountMagnification => _preferences.CMountMagnification;
 
     public IReadOnlyList<CalibrationRecordModel> GetCalibrationRecords()
     {
@@ -90,9 +102,9 @@ public sealed partial class MainViewModel
             if (draft.StereoMagnifications.Count == 0)
                 throw new InvalidOperationException("Добавьте хотя бы одно увеличение для стереомикроскопа.");
             if (draft.StereoMagnifications.Any(item => !double.IsFinite(item.Value) || item.Value <= 0 ||
-                item.Value > int.MaxValue || Math.Abs(item.Value - Math.Round(item.Value)) > 1e-9))
-                throw new InvalidOperationException("Увеличения зума должны быть положительными целыми числами.");
-            if (draft.StereoMagnifications.Select(item => (int)item.Value).Distinct().Count() != draft.StereoMagnifications.Count)
+                item.Value > 1000))
+                throw new InvalidOperationException("Увеличения зума должны быть положительными числами не больше 1000×.");
+            if (draft.StereoMagnifications.Select(item => Math.Round(item.Value, 6)).Distinct().Count() != draft.StereoMagnifications.Count)
                 throw new InvalidOperationException("Значения увеличения зума должны быть уникальны.");
             if (draft.FrontLensMagnifications.Count == 0)
                 throw new InvalidOperationException("Добавьте хотя бы одно значение фронтальной линзы.");
@@ -110,8 +122,8 @@ public sealed partial class MainViewModel
         if (draft.SelectedCamera is { } selected && !Cameras.Any(camera => SameCamera(camera, selected)))
             throw new InvalidOperationException("Выбранная камера больше не обнаружена. Обновите список камер.");
 
-        List<int> stereoMagnifications = draft.StereoMagnifications
-            .Select(item => (int)Math.Round(item.Value)).Distinct().Order().ToList();
+        List<double> stereoMagnifications = draft.StereoMagnifications
+            .Select(item => item.Value).Distinct().Order().ToList();
         List<double> frontLensMagnifications = draft.FrontLensMagnifications
             .Select(item => item.Value).Distinct().Order().ToList();
 

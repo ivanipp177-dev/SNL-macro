@@ -61,16 +61,40 @@ public sealed class MicrometerCalibrationAnalyzerTests
     }
 
     [Fact]
+    public void Analyze_RejectsExtraParallelStrokeOutsideTickRow()
+    {
+        const int width = 512;
+        const int height = 256;
+        byte[] gray = Enumerable.Repeat((byte)245, width * height).ToArray();
+        for (int tick = 0; tick < 9; tick++)
+        {
+            int x0 = 96 + tick * 20;
+            for (int y = 84; y < 172; y++)
+            for (int x = x0; x < x0 + 3; x++) gray[y * width + x] = 8;
+        }
+        // A stray mark with the same orientation, but outside the ruler's tick row.
+        for (int y = 8; y < 72; y++)
+        for (int x = 276; x < 279; x++) gray[y * width + x] = 8;
+
+        MicrometerCalibrationResult result = MicrometerCalibrationAnalyzer.Analyze(gray, width, height);
+
+        Assert.Equal(8, result.MinimumIntervals);
+        Assert.InRange(result.MarkPitchPixels, 19.0, 21.0);
+        Assert.InRange(result.MicrometersPerPixel, 0.49, 0.51);
+    }
+
+    [Fact]
     public void Analyze_PrioritizesThickRulerTicksOverLowContrastGrindingLines()
     {
         const int width = 512;
         const int height = 256;
         byte[] gray = Enumerable.Repeat((byte)245, width * height).ToArray();
 
-        // Fine, low-contrast longitudinal surface marks run horizontally across the frame.
+        // Low-contrast longitudinal surface marks run horizontally across the frame.
+        // Bright clipping should turn them into background before tick detection.
         for (int y = 20; y < height; y += 8)
         for (int x = 0; x < width; x++)
-            gray[y * width + x] = 225;
+            gray[y * width + x] = 180;
 
         // Thick transverse ruler ticks are vertical and define a 20 px pitch.
         for (int tick = 0; tick < 9; tick++)
@@ -169,6 +193,104 @@ public sealed class MicrometerCalibrationAnalyzerTests
         Assert.Equal(8, result.DetectedMarks);
         Assert.Equal(8, result.MinimumIntervals);
         Assert.InRange(result.MarkPitchPixels, 199.0, 201.0);
+    }
+
+    [Fact]
+    public void Analyze_DoesNotSplitRegularTickGapsIntoTextureSizedSubdivisions()
+    {
+        const int width = 1024;
+        const int height = 256;
+        byte[] gray = Enumerable.Repeat((byte)245, width * height).ToArray();
+        // Seven genuine ticks. A spurious extra line halfway through one interval must not
+        // change the physical pitch or inflate the interval count.
+        int[] positions = [100, 200, 300, 400, 500, 600, 650, 700];
+        foreach (int x0 in positions)
+        for (int y = 84; y < 172; y++)
+        for (int x = x0; x < x0 + 3; x++)
+            gray[y * width + x] = 8;
+
+        MicrometerCalibrationResult result = MicrometerCalibrationAnalyzer.Analyze(gray, width, height);
+
+        Assert.Equal(7, result.DetectedMarks);
+        Assert.Equal(6, result.MinimumIntervals);
+        Assert.InRange(result.MarkPitchPixels, 99.0, 101.0);
+        Assert.InRange(result.MicrometersPerPixel, 0.099, 0.101);
+    }
+
+    [Fact]
+    public void Analyze_RetainsLongAndShortTicksWithSharedBaseline()
+    {
+        const int width = 512;
+        const int height = 256;
+        byte[] gray = Enumerable.Repeat((byte)245, width * height).ToArray();
+        const int tickCount = 9;
+        for (int tick = 0; tick < tickCount; tick++)
+        {
+            int x0 = 96 + tick * 20;
+            int top = tick % 3 == 0 ? 42 : 102;
+            for (int y = top; y < 190; y++)
+            for (int x = x0; x < x0 + 3; x++)
+                gray[y * width + x] = 8;
+        }
+
+        MicrometerCalibrationResult result = MicrometerCalibrationAnalyzer.Analyze(gray, width, height);
+
+        Assert.Equal(tickCount, result.DetectedMarks);
+        Assert.Equal(tickCount - 1, result.MinimumIntervals);
+        Assert.InRange(result.MarkPitchPixels, 19.0, 21.0);
+    }
+
+    [Fact]
+    public void Analyze_ScalesBlurSearchForHigherResolutionWithSameFieldOfView()
+    {
+        const int width = 2048;
+        const int height = 1024;
+        byte[] gray = Enumerable.Repeat((byte)245, width * height).ToArray();
+        // Four-times larger rendition of a regular ruler image, with thin surface grooves.
+        for (int y = 16; y < height; y += 32)
+        for (int x = 0; x < width; x++)
+            gray[y * width + x] = 225;
+        for (int tick = 0; tick < 9; tick++)
+        {
+            int x0 = 384 + tick * 80;
+            for (int y = 336; y < 688; y++)
+            for (int x = x0; x < x0 + 12; x++)
+                gray[y * width + x] = 8;
+        }
+
+        MicrometerCalibrationResult result = MicrometerCalibrationAnalyzer.Analyze(gray, width, height);
+
+        Assert.Equal(9, result.DetectedMarks);
+        Assert.Equal(8, result.MinimumIntervals);
+        Assert.InRange(result.MarkPitchPixels, 79.0, 81.0);
+    }
+
+    [Fact]
+    public void Analyze_RejectsThinParallelTextureBetweenThickTicks()
+    {
+        const int width = 1024;
+        const int height = 512;
+        byte[] gray = Enumerable.Repeat((byte)245, width * height).ToArray();
+        for (int tick = 0; tick < 9; tick++)
+        {
+            int x0 = 192 + tick * 80;
+            for (int y = 168; y < 344; y++)
+            for (int x = x0; x < x0 + 10; x++)
+                gray[y * width + x] = 8;
+        }
+        // Fine, narrow scratches run parallel to the ruler ticks between the real marks.
+        for (int scratch = 0; scratch < 8; scratch++)
+        {
+            int x = 232 + scratch * 80;
+            for (int y = 180; y < 332; y++)
+                gray[y * width + x] = 80;
+        }
+
+        MicrometerCalibrationResult result = MicrometerCalibrationAnalyzer.Analyze(gray, width, height);
+
+        Assert.Equal(9, result.DetectedMarks);
+        Assert.Equal(8, result.MinimumIntervals);
+        Assert.InRange(result.MarkPitchPixels, 79.0, 81.0);
     }
 
     [Fact]

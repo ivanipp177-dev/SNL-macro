@@ -50,7 +50,7 @@ public sealed partial class MainViewModel
     private uint _edfBaseExposureUs;
     private uint _edfShortExposureUs;
     private ushort _edfFixedGain;
-    private int _edfZoomMagnification;
+    private double _edfZoomMagnification;
     private double _edfFrontLensMagnification = 1.0;
     private CalibrationScale? _edfCaptureCalibrationScale;
     private CalibrationKey? _edfCaptureCalibrationKey;
@@ -139,8 +139,27 @@ public sealed partial class MainViewModel
             string.Equals(c.SerialNumber, entry.SerialNumber, StringComparison.OrdinalIgnoreCase));
         _preferences.RegisteredCameras.Add(entry);
         _preferences.Save();
-        return $"Камера зарегистрирована.\nМодель: {entry.Model}\nS/N: {entry.SerialNumber}";
+
+        // The user confirmed all legacy camera-path IDs belong to this single physical ToupTek camera.
+        List<CalibrationRecordModel> migrated = CalibrationStore.Load()
+            .Select(record => new CalibrationRecordModel(
+                new CalibrationKey(entry.SerialNumber, record.Key.ObjectiveMagnification,
+                    record.Key.Width, record.Key.Height, record.Key.FrontLensMagnification,
+                    record.Key.CMountMagnification),
+                record.MicrometersPerPixelX, record.MicrometersPerPixelY, record.CalibratedAt, record.Source))
+            .GroupBy(record => record.Key)
+            .Select(group => group.OrderByDescending(record => record.CalibratedAt).First())
+            .ToList();
+        CalibrationStore.Save(migrated);
+        _calibrationService.ReplaceRecords(migrated);
+        NotifyCalibrationState();
+        return $"Камера зарегистрирована.\nМодель: {entry.Model}\nS/N: {entry.SerialNumber}\nСтарые калибровки привязаны к S/N.";
     }
+
+    private static string CalibrationCameraIdentity(ICamera camera) =>
+        camera is ICameraIdentity identity && !string.IsNullOrWhiteSpace(identity.SerialNumber)
+            ? identity.SerialNumber
+            : camera.Info.Id;
 
     private bool CanOpen() => SelectedCamera is not null && !IsRecording && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing && !IsEdfSaving;
 
@@ -511,7 +530,7 @@ public sealed partial class MainViewModel
             fusionDurationMs = fusionTimer.Elapsed.TotalMilliseconds;
             HdrCapturedFrame source = captured[exposures.Length / 2];
             CalibrationLookup calibration = FindCalibrationLookup(result.Width, result.Height,
-                CurrentObjectiveMagnification, null, camera.Info.Id);
+CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
             string path = Path.GetFullPath(Path.Combine(ActiveCaptureDirectory(),
                 $"HDR_Result_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png"));
             var metadata = new ImageDocumentMetadata
@@ -723,7 +742,7 @@ public sealed partial class MainViewModel
         }
 
         CalibrationLookup captureCalibration = FindCalibrationLookup(
-            resolution.Width, resolution.Height, CurrentObjectiveMagnification, null, camera.Info.Id);
+            resolution.Width, resolution.Height, CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
         lock (_edfCaptureGate)
         {
             _edfCapturedFrames.Clear();

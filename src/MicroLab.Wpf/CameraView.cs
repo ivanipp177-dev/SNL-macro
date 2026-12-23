@@ -18,6 +18,9 @@ public sealed class CameraView : Border
     public static readonly DependencyProperty ViewportRectProperty = DependencyProperty.Register(
         nameof(ViewportRect), typeof(Rect), typeof(CameraView),
         new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
+    public static readonly DependencyProperty CalibrationMarksProperty = DependencyProperty.Register(
+        nameof(CalibrationMarks), typeof(IReadOnlyList<MicroLab.Core.CalibrationMark>), typeof(CameraView),
+        new PropertyMetadata(null, (d, e) => ((CameraView)d).UpdateCalibrationMarks()));
     public static readonly DependencyProperty MeasurementsProperty = DependencyProperty.Register(
         nameof(Measurements), typeof(ObservableCollection<IMeasurementFigure>), typeof(CameraView));
     public static readonly DependencyProperty ActiveMeasurementToolProperty = DependencyProperty.Register(
@@ -111,6 +114,8 @@ public sealed class CameraView : Border
             new Binding(nameof(ViewportRect)) { Source = this, Mode = BindingMode.TwoWay });
         _zoomImage.SetBinding(ZoomImageView.MeasurementsProperty,
             new Binding(nameof(Measurements)) { Source = this });
+        _zoomImage.SetBinding(ZoomImageView.CalibrationMarksProperty,
+            new Binding(nameof(CalibrationMarks)) { Source = this });
         _zoomImage.SetBinding(ZoomImageView.ActiveMeasurementToolProperty,
             new Binding(nameof(ActiveMeasurementTool)) { Source = this });
         _zoomImage.SetBinding(ZoomImageView.MicrometersPerPixelProperty,
@@ -142,6 +147,14 @@ public sealed class CameraView : Border
         get => (Rect)GetValue(ViewportRectProperty);
         set => SetValue(ViewportRectProperty, value);
     }
+
+    public IReadOnlyList<MicroLab.Core.CalibrationMark>? CalibrationMarks
+    {
+        get => (IReadOnlyList<MicroLab.Core.CalibrationMark>?)GetValue(CalibrationMarksProperty);
+        set => SetValue(CalibrationMarksProperty, value);
+    }
+
+    private void UpdateCalibrationMarks() => _zoomImage.InvalidateVisual();
 
     public ObservableCollection<IMeasurementFigure>? Measurements
     {

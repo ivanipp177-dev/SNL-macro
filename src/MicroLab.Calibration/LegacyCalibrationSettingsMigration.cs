@@ -2,7 +2,7 @@ namespace MicroLab.Calibration;
 
 /// <summary>Поля прежнего settings.json, до появления CalibrationKey и двух осей масштаба.</summary>
 public sealed record LegacyCalibrationEntry(
-    int ObjectiveMagnification,
+    double ObjectiveMagnification,
     int Width,
     int Height,
     double MicrometersPerPixel,

@@ -7,13 +7,13 @@ namespace MicroLab.App;
 public sealed class ObjectiveMagnificationConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        int.TryParse(parameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int magnification)
-        && value is int selected && selected == magnification;
+        double.TryParse(parameter?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double magnification)
+        && value is double selected && Math.Abs(selected - magnification) < 1e-9;
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is not true) return Binding.DoNothing;
-        return int.TryParse(parameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int magnification)
+        return double.TryParse(parameter?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double magnification)
             ? magnification
             : Binding.DoNothing;
     }

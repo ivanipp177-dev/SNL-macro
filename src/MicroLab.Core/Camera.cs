@@ -15,6 +15,8 @@ public sealed record CameraInfo(
     bool IsMono,
     IReadOnlyList<Resolution> Resolutions)
 {
+    /// <summary>Hardware model name, if the provider can report it separately from the display label.</summary>
+    public string? Model { get; init; }
     public override string ToString() => Name;
 }
 

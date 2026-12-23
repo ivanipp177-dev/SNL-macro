@@ -331,14 +331,18 @@ public partial class MainWindow : Window
         var dialog = new CalibrationWindow(_vm.GetCalibrationImage(), _vm.GetCalibrationRecords(),
             _vm.GetCalibrationCameraId(), _vm.CurrentObjectiveMagnification,
             _vm.GetCalibrationSupportedResolutions(), _vm.PreviewMagnifications,
-            _vm.FrontLensMagnifications, _vm.CurrentFrontLensMagnification) { Owner = this };
+            _vm.FrontLensMagnifications, _vm.CurrentFrontLensMagnification,
+            _vm.CurrentCMountMagnification) { Owner = this };
         if (dialog.ShowDialog() == true)
+        {
+            _vm.SetCalibrationMarks(dialog.CalibrationMarks);
             RunFileAction(() =>
             {
                 _vm.SaveCalibrationRecords(dialog.CalibrationRecords);
                 _vm.CurrentObjectiveMagnification = dialog.SelectedObjectiveMagnification;
                 _vm.CurrentFrontLensMagnification = dialog.SelectedFrontLensMagnification;
             });
+        }
     }
 
     private void About_Click(object sender, RoutedEventArgs e)

@@ -30,6 +30,9 @@ public sealed class ZoomImageView : Border
     public static readonly DependencyProperty ViewportRectProperty = DependencyProperty.Register(
         nameof(ViewportRect), typeof(Rect), typeof(ZoomImageView),
         new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
+    public static readonly DependencyProperty CalibrationMarksProperty = DependencyProperty.Register(
+        nameof(CalibrationMarks), typeof(IReadOnlyList<MicroLab.Core.CalibrationMark>), typeof(ZoomImageView),
+        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
     public static readonly DependencyProperty MeasurementsProperty = DependencyProperty.Register(
         nameof(Measurements), typeof(ObservableCollection<IMeasurementFigure>), typeof(ZoomImageView),
         new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetMeasurements(
@@ -144,6 +147,12 @@ public sealed class ZoomImageView : Border
         set => SetValue(ViewportRectProperty, value);
     }
 
+    public IReadOnlyList<MicroLab.Core.CalibrationMark>? CalibrationMarks
+    {
+        get => (IReadOnlyList<MicroLab.Core.CalibrationMark>?)GetValue(CalibrationMarksProperty);
+        set => SetValue(CalibrationMarksProperty, value);
+    }
+
     public ObservableCollection<IMeasurementFigure>? Measurements
     {
         get => (ObservableCollection<IMeasurementFigure>?)GetValue(MeasurementsProperty);
@@ -234,6 +243,35 @@ public sealed class ZoomImageView : Border
     {
         get => (double)GetValue(ScaleBarLengthMicrometersProperty);
         set => SetValue(ScaleBarLengthMicrometersProperty, value);
+    }
+
+    private void DrawCalibrationMarks(DrawingContext drawingContext)
+    {
+        if (CalibrationMarks is not { Count: > 0 } marks) return;
+        double radius = Math.Clamp(7 * VisualTreeHelper.GetDpi(this).DpiScaleX, 5, 11);
+        var color = MeasurementLineColor;
+        var pen = new Pen(new SolidColorBrush(color), 2.5);
+        pen.Freeze();
+        var fill = new SolidColorBrush(Color.FromArgb(80, color.R, color.G, color.B));
+        fill.Freeze();
+        var labelBackground = new SolidColorBrush(Color.FromArgb(210, 0, 0, 0));
+        labelBackground.Freeze();
+        for (int i = 0; i < marks.Count; i++)
+        {
+            MicroLab.Core.CalibrationMark mark = marks[i];
+            Point point = ImageToView(new Point(mark.X, mark.Y));
+            if (!new Rect(RenderSize).Contains(point)) continue;
+            drawingContext.DrawEllipse(fill, pen, point, radius, radius);
+            double fontSize = Math.Max(11, radius * 1.8);
+            var text = new FormattedText((i + 1).ToString(CultureInfo.InvariantCulture),
+                CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"), fontSize, Brushes.White,
+                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            var labelRect = new Rect(point.X + radius + 2, point.Y - text.Height / 2,
+                text.Width + 6, text.Height + 2);
+            drawingContext.DrawRoundedRectangle(labelBackground, null, labelRect, 3, 3);
+            drawingContext.DrawText(text, new Point(labelRect.X + 3, labelRect.Y + 1));
+        }
     }
 
     private MeasurementToolContext CreateMeasurementToolContext() => new(
@@ -364,6 +402,7 @@ public sealed class ZoomImageView : Border
         drawingContext.PushClip(new RectangleGeometry(new Rect(RenderSize)));
         drawingContext.DrawImage(Source,
             new Rect(_offsetX, _offsetY, _imageWidth * _scale, _imageHeight * _scale));
+        DrawCalibrationMarks(drawingContext);
         MeasurementToolContext toolContext = CreateMeasurementToolContext();
         foreach (var line in OfType<DomainLineMeasurement>())
             _lineMeasurementTool.Draw(drawingContext, line, toolContext, line.Id == SelectedMeasurementId);

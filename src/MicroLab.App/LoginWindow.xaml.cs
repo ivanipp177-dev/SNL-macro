@@ -42,10 +42,21 @@ public partial class LoginWindow : Window
         Identity = _store.Authenticate(accountId, PasswordInput.Password);
         if (Identity is null)
         {
-            MessageBox.Show(this, "Неверный пользователь или пароль.", "Вход", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, _store.LastAuthenticationFailure ?? "Неверный пользователь или пароль.",
+                "Вход", MessageBoxButton.OK, MessageBoxImage.Warning);
             PasswordInput.Clear();
             PasswordInput.Focus();
             return;
+        }
+        if (Identity.MustChangePassword)
+        {
+            var change = new ChangePasswordWindow(_store, Identity.Id) { Owner = this };
+            if (change.ShowDialog() != true)
+            {
+                Identity = null;
+                return;
+            }
+            Identity = Identity with { MustChangePassword = false };
         }
         DialogResult = true;
     }

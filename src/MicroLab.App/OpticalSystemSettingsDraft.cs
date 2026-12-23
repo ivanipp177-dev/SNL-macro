@@ -8,11 +8,11 @@ public sealed partial class OpticalSystemSettingsDraft : ObservableObject
 {
     public OpticalSystemSettingsDraft(IReadOnlyList<CameraInfo> cameras, CameraInfo? selectedCamera,
         double? cMountMagnification, string microscopeModel, bool isRecording,
-        IEnumerable<int> stereoMagnifications,
+        IEnumerable<double> stereoMagnifications,
         IEnumerable<double> frontLensMagnifications, double selectedFrontLensMagnification)
     {
         foreach (CameraInfo camera in cameras) Cameras.Add(camera);
-        foreach (int magnification in stereoMagnifications) StereoMagnifications.Add(new MagnificationOption(magnification));
+        foreach (double magnification in stereoMagnifications) StereoMagnifications.Add(new MagnificationOption(magnification));
         foreach (double magnification in frontLensMagnifications) FrontLensMagnifications.Add(new MagnificationOption(magnification));
         _selectedCamera = selectedCamera is null
             ? null

@@ -13,7 +13,7 @@ public sealed record EdfCaptureStackManifest(
     int Height,
     PixelFormat Format,
     int Stride,
-    int ZoomMagnification,
+    double ZoomMagnification,
     double FrontLensMagnification,
     IReadOnlyList<EdfCaptureFrameManifest> Frames);
 
@@ -72,7 +72,7 @@ public static class EdfCaptureStore
                 frameInfo.Add(new EdfCaptureFrameManifest(fileName, frame.Sequence, frame.Timestamp, byteCount));
             }
 
-            int zoom = first.ZoomMagnification;
+            double zoom = first.ZoomMagnification;
             double frontLens = first.FrontLensMagnification;
             var manifest = new EdfCaptureStackManifest(1, DateTimeOffset.Now, cameraId, cameraName,
                 first.Width, first.Height, first.Format, first.Stride, zoom, frontLens, frameInfo);

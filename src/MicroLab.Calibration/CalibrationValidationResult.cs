@@ -6,6 +6,9 @@ public enum CalibrationValidityStatus
     AssumedCropSamePixelPitch,
     AssumedResolutionRescaling,
     UnsupportedResolution,
+    CroppedFrameRequiresCalibration,
+    ReferenceSelectionRequired,
+    CalculatedFromReference,
     MissingCalibration,
 }
 
@@ -14,8 +17,7 @@ public sealed record CalibrationValidationResult(
     CalibrationValidityStatus Status,
     CalibrationRecord? Record)
 {
-    public bool IsValid => (Status is CalibrationValidityStatus.Valid or CalibrationValidityStatus.AssumedCropSamePixelPitch
-        or CalibrationValidityStatus.AssumedResolutionRescaling)
+    public bool IsValid => (Status is CalibrationValidityStatus.Valid or CalibrationValidityStatus.CalculatedFromReference)
         && Record is not null;
     public bool IsExact => Status == CalibrationValidityStatus.Valid && Record is not null;
 }

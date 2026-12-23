@@ -25,6 +25,9 @@ internal sealed class StoredAccount
     public string? PasswordHash { get; set; }
     public int PasswordIterations { get; set; }
     public List<string> AllowedMethodIds { get; set; } = [];
+    public bool MustChangePassword { get; set; }
+    public int FailedPasswordAttempts { get; set; }
+    public DateTimeOffset? LockedUntilUtc { get; set; }
 }
 
 public sealed record AccountSummary(string Id, string Login, string FullName, AccessRole Role,
@@ -36,7 +39,7 @@ public sealed record AccountSummary(string Id, string Login, string FullName, Ac
 }
 
 public sealed record AuthenticatedIdentity(string Id, string Login, string FullName, AccessRole Role,
-    IReadOnlyList<string> AllowedMethodIds)
+    IReadOnlyList<string> AllowedMethodIds, bool MustChangePassword = false)
 {
     public string UserName => Login;
     public string LastName => FullName;
@@ -148,24 +151,57 @@ public sealed class AccessControlStore
         }
     }
 
+    public string? LastAuthenticationFailure { get; private set; }
+
     public AuthenticatedIdentity? Authenticate(string accountId, string? password)
     {
         lock (_sync)
         {
+            LastAuthenticationFailure = null;
             StoredAccount? account = _accounts.FirstOrDefault(item =>
                 string.Equals(item.Id, accountId, StringComparison.OrdinalIgnoreCase));
             if (account is null) return null;
-            string suppliedPassword = password ?? string.Empty;
-            if (account.Role == AccessRole.Demo)
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            if (account.LockedUntilUtc is { } lockedUntil && lockedUntil > now)
             {
-                if (!string.IsNullOrEmpty(suppliedPassword)) return null;
-            }
-            else if (HasPassword(account) ? !VerifyPassword(account, suppliedPassword) : !string.IsNullOrEmpty(suppliedPassword))
-            {
+                LastAuthenticationFailure = $"Вход временно заблокирован до {lockedUntil.ToLocalTime():HH:mm:ss}.";
                 return null;
             }
+            if (account.LockedUntilUtc is not null)
+            {
+                account.LockedUntilUtc = null;
+                account.FailedPasswordAttempts = 0;
+            }
+
+            string suppliedPassword = password ?? string.Empty;
+            bool authenticated = account.Role == AccessRole.Demo
+                ? string.IsNullOrEmpty(suppliedPassword)
+                : HasPassword(account)
+                    ? VerifyPassword(account, suppliedPassword)
+                    : string.IsNullOrEmpty(suppliedPassword);
+            if (!authenticated)
+            {
+                account.FailedPasswordAttempts++;
+                if (account.FailedPasswordAttempts >= 5)
+                {
+                    account.FailedPasswordAttempts = 0;
+                    account.LockedUntilUtc = now.AddMinutes(15);
+                    LastAuthenticationFailure = "Слишком много неверных попыток. Вход заблокирован на 15 минут.";
+                }
+                else
+                {
+                    LastAuthenticationFailure = $"Неверный пользователь или пароль. Осталось попыток: {5 - account.FailedPasswordAttempts}.";
+                }
+                SaveCore();
+                return null;
+            }
+
+            bool changed = account.FailedPasswordAttempts != 0 || account.LockedUntilUtc is not null;
+            account.FailedPasswordAttempts = 0;
+            account.LockedUntilUtc = null;
+            if (changed) SaveCore();
             return new AuthenticatedIdentity(account.Id, account.Login, account.FullName, account.Role,
-                account.AllowedMethodIds.ToArray());
+                account.AllowedMethodIds.ToArray(), account.MustChangePassword);
         }
     }
 
@@ -211,8 +247,8 @@ public sealed class AccessControlStore
 
     public void ChangePassword(string accountId, string newPassword)
     {
-        if (string.IsNullOrWhiteSpace(newPassword))
-            throw new InvalidOperationException("Задайте непустой пароль.");
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 8)
+            throw new InvalidOperationException("Новый пароль должен содержать не менее 8 символов.");
         lock (_sync)
         {
             StoredAccount account = _accounts.FirstOrDefault(item =>
@@ -221,6 +257,7 @@ public sealed class AccessControlStore
             if (account.Role == AccessRole.Demo)
                 throw new InvalidOperationException("Для Demo пароль не используется.");
             SetPasswordHash(account, newPassword);
+            account.MustChangePassword = false;
             SaveCore();
         }
     }
@@ -278,6 +315,7 @@ public sealed class AccessControlStore
             {
                 var admin = new StoredAccount { Id = AdminId.ToString("N"), UserName = "Admin", Login = "Admin", FullName = "Admin", LastName = "Admin", Role = AccessRole.Admin };
                 SetPasswordHash(admin, "Admin");
+                admin.MustChangePassword = true;
                 _accounts.Add(admin);
                 changed = true;
             }
@@ -306,6 +344,12 @@ public sealed class AccessControlStore
                 if (!HasPassword(admin))
                 {
                     SetPasswordHash(admin, "Admin");
+                    admin.MustChangePassword = true;
+                    changed = true;
+                }
+                else if (!admin.MustChangePassword && VerifyPassword(admin, "Admin"))
+                {
+                    admin.MustChangePassword = true;
                     changed = true;
                 }
             }
@@ -318,10 +362,14 @@ public sealed class AccessControlStore
         try
         {
             if (!File.Exists(_path)) return [];
-            return JsonSerializer.Deserialize<List<StoredAccount>>(File.ReadAllText(_path), SerializerOptions) ?? [];
+            List<StoredAccount>? accounts = JsonSerializer.Deserialize<List<StoredAccount>>(File.ReadAllText(_path), SerializerOptions);
+            if (accounts is null || accounts.Any(account => account is null))
+                throw new JsonException("Account store contains a null or invalid account entry.");
+            return accounts;
         }
-        catch
+        catch (JsonException)
         {
+            if (File.Exists(_path)) CorruptStorageBackup.Preserve(_path);
             return [];
         }
     }

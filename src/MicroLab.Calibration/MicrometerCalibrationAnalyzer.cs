@@ -1,3 +1,5 @@
+using MicroLab.Core;
+
 namespace MicroLab.Calibration;
 
 /// <summary>Измерение, полученное по шкале с минимальным шагом 10 мкм.</summary>
@@ -7,7 +9,8 @@ public sealed record MicrometerCalibrationResult(
     double DistanceBetweenExtremeMarksPixels,
     double MicrometersPerPixel,
     double ScaleAngleDegrees,
-    double MarkPitchPixels);
+    double MarkPitchPixels,
+    IReadOnlyList<CalibrationMark> Marks);
 
 /// <summary>
 /// Находит длинные параллельные риски микрометра, оценивает их наклон и измеряет
@@ -15,7 +18,7 @@ public sealed record MicrometerCalibrationResult(
 /// </summary>
 public static class MicrometerCalibrationAnalyzer
 {
-    private sealed record Mark(double X, double Y, double Angle, double Length, double Aspect, int PixelCount);
+    private sealed record Mark(double X, double Y, double Angle, double Length, double Thickness, double Aspect, int PixelCount);
 
     public static MicrometerCalibrationResult Analyze(byte[] grayscalePixels, int width, int height,
         double micrometersPerDivision = 10)
@@ -28,18 +31,24 @@ public static class MicrometerCalibrationAnalyzer
         if (grayscalePixels.Length != checked(width * height))
             throw new ArgumentException("Ожидается упакованный массив Gray8: ровно один байт на пиксель.", nameof(grayscalePixels));
 
-        // Search on progressively blurred proxies only. Thin grinding grooves should fade
-        // before thick ticks; never fall back to the unblurred frame and risk calibrating from
-        // the wrong line family. The image dimensions stay unchanged for pixel measurements.
-        byte[] pixels = grayscalePixels;
+        // Search on progressively blurred proxies only. Twelve cumulative levels extend the
+        // search for high-resolution or deliberately defocused images where fine surface
+        // texture persists longer; stop at the first credible tick family. Never use the
+        // unblurred frame as fallback.
+        // The image dimensions stay unchanged for pixel measurements.
+        // Both supported ruler types use dark marks on a light field. Clip the bright
+        // background and low-contrast polishing texture to white before blur/segmentation,
+        // retaining only sufficiently dark ink-like structure.
+        byte[] pixels = ClipBrightPixelsToWhite(grayscalePixels);
         List<Mark> marks = [];
         List<Mark> aligned = [];
         double theta = 0;
         double orientationCoherence = 0;
         bool foundScaleOrientation = false;
-        for (int blurPass = 0; blurPass < 3; blurPass++)
+        for (int blurPass = 0; blurPass < 12; blurPass++)
         {
-            pixels = BlurGrayForScaleSearch(pixels, width, height);
+            int blurRadiusScale = Math.Max(1, Math.Min(width, height) / 256 + blurPass / 3);
+            pixels = BlurGrayForScaleSearch(pixels, width, height, blurRadiusScale);
             marks = FindElongatedComponents(pixels, width, height, FindOtsuThreshold(pixels));
             if (marks.Count < 6) continue;
             theta = FindDominantOrientation(marks, height, out orientationCoherence);
@@ -54,23 +63,40 @@ public static class MicrometerCalibrationAnalyzer
         if (!foundScaleOrientation)
             throw new InvalidOperationException("Не удалось найти достаточно параллельных рисок линейки даже после нескольких уровней размытия. Увеличьте масштаб шкалы и проверьте, что её поперечные деления различимы.");
 
-        // Центры штрихов должны лежать примерно на одной поперечной линии. Это
-        // отсекает, например, вертикальные штрихи водяного знака под шкалой.
+        // Штрихи могут иметь разную длину: сравнение только центров отбрасывает длинные
+        // основные риски, потому что их центры смещены относительно коротких. Ищем общую
+        // поперечную область, покрываемую самими отрезками штрихов.
         double markAxisX = Math.Cos(theta);
         double markAxisY = Math.Sin(theta);
-        var centers = aligned
-            .Select(mark => mark.X * markAxisX + mark.Y * markAxisY)
-            .OrderBy(value => value)
-            .ToArray();
-        double clusterWidth = Math.Max(24, Math.Min(width, height) * 0.16);
-        (int Start, int End) cluster = FindLargestWindow(centers, clusterWidth);
-        if (cluster.End - cluster.Start < 5)
-            throw new InvalidOperationException("Не удалось выделить отдельную линейную шкалу на изображении.");
-
-        double centerMedian = Median(centers[cluster.Start..(cluster.End + 1)]);
-        aligned = aligned
-            .Where(mark => Math.Abs(mark.X * markAxisX + mark.Y * markAxisY - centerMedian) <= clusterWidth / 2)
+        var tickSegments = aligned.Select(mark =>
+        {
+            double center = mark.X * markAxisX + mark.Y * markAxisY;
+            double halfLength = Math.Max(1, mark.Length * 0.48);
+            return (Mark: mark, Start: center - halfLength, End: center + halfLength, Center: center);
+        }).ToArray();
+        double[] probes = tickSegments.SelectMany(segment => new[] { segment.Start, segment.End, segment.Center })
+            .Distinct().ToArray();
+        double sharedAxisPosition = probes
+            .Select(probe => (Position: probe, Count: tickSegments.Count(segment =>
+                segment.Start <= probe && segment.End >= probe)))
+            .OrderByDescending(item => item.Count)
+            .ThenBy(item => Math.Abs(item.Position - Median(tickSegments.Select(s => s.Center).ToArray())))
+            .First().Position;
+        aligned = tickSegments
+            .Where(segment => segment.Start <= sharedAxisPosition && segment.End >= sharedAxisPosition)
+            .Select(segment => segment.Mark)
             .ToList();
+        if (aligned.Count < 6)
+            throw new InvalidOperationException("Не удалось выделить отдельную линейную шкалу на изображении.");
+        double centerMedian = sharedAxisPosition;
+
+        // Crosswise grinding scratches are often elongated enough to pass the shape test,
+        // but remain much thinner than ruler ticks. Scale the minimum width with resolution
+        // so the same optical feature is treated consistently across camera modes.
+        double minimumTickThickness = Math.Max(1.5, Math.Min(width, height) / 256.0);
+        aligned = aligned.Where(mark => mark.Thickness >= minimumTickThickness).ToList();
+        if (aligned.Count < 6)
+            throw new InvalidOperationException("После отсева тонкой текстуры осталось меньше шести отметок. Увеличьте контраст или выберите более резкий кадр шкалы.");
 
         // Направление шкалы перпендикулярно штрихам. Проекция на эту ось
         // автоматически учитывает наклон шкалы относительно строк/столбцов кадра.
@@ -102,50 +128,62 @@ public static class MicrometerCalibrationAnalyzer
         if (positions.Count < 6)
             throw new InvalidOperationException("Недостаточно отдельных делений после уточнения положения на исходном изображении.");
 
-        double[] gaps = positions.Zip(positions.Skip(1), (left, right) => right - left)
-            .Where(gap => gap > 0)
-            .OrderBy(gap => gap)
-            .ToArray();
-        double pitch = Quantile(gaps, 0.25);
-        for (int iteration = 0; iteration < 4; iteration++)
-        {
-            var corrected = gaps.Select(gap => gap / Math.Max(1, Math.Round(gap / pitch)))
-                .Where(value => value >= pitch * 0.55 && value <= pitch * 1.6)
-                .ToArray();
-            if (corrected.Length == 0) break;
-            pitch = Median(corrected);
-        }
-
+        // Estimate the physical tick pitch from the typical distance between detected marks.
+        // Do NOT derive it by dividing gaps into arbitrary integer multiples: fine image
+        // texture can otherwise become a fictitious sub-division (e.g. 31 intervals from 7 ticks).
+        double[] rawGaps = positions.Zip(positions.Skip(1), (left, right) => right - left)
+            .Where(gap => gap > 0).ToArray();
+        double pitch = Median(rawGaps);
         if (!double.IsFinite(pitch) || pitch < 1.5)
             throw new InvalidOperationException("Деления слишком близки друг к другу для точного измерения в этом разрешении.");
 
+        // A single extra detected mark splits one normal interval into two short gaps.
+        // Remove that mark only when both halves together match the robust typical pitch.
+        for (int i = 1; i < positions.Count - 1;)
+        {
+            double leftGap = positions[i] - positions[i - 1];
+            double rightGap = positions[i + 1] - positions[i];
+            double joinedGap = leftGap + rightGap;
+            if (leftGap < pitch * 0.72 && rightGap < pitch * 0.72 &&
+                Math.Abs(joinedGap - pitch) <= pitch * 0.28)
+                positions.RemoveAt(i);
+            else
+                i++;
+        }
+
+        double[] gaps = positions.Zip(positions.Skip(1), (left, right) => right - left)
+            .Where(gap => gap > 0).ToArray();
+        pitch = Median(gaps);
         double distance = positions[^1] - positions[0];
-        // Count each observed adjacent gap independently. Rounding totalDistance / pitch
-        // can invent an extra division when several individually single-step gaps accumulate
-        // small sub-pixel/threshold errors (e.g. 9 marks must normally yield 8 intervals).
-        int intervalCount = gaps.Sum(gap => Math.Max(1,
-            (int)Math.Round(gap / pitch, MidpointRounding.AwayFromZero)));
+        int intervalCount = 0;
+        foreach (double gap in gaps)
+        {
+            double ratio = gap / pitch;
+            int multiple = (int)Math.Round(ratio, MidpointRounding.AwayFromZero);
+            // The only inferred missing tick permitted is one double gap. Anything larger
+            // is likely a false pitch from texture, not a defensible ruler measurement.
+            if (multiple is < 1 or > 2 || Math.Abs(ratio - multiple) > 0.28)
+                throw new InvalidOperationException("Деления шкалы распознаны неравномерно. Допускается одиночный двойной интервал из-за пропущенной отметки; проверьте резкость и посторонние линии.");
+            intervalCount += multiple;
+        }
         if (intervalCount < 5 || distance <= 0)
             throw new InvalidOperationException("Недостаточная длина видимой шкалы: нужны как минимум пять минимальных интервалов.");
 
-        // Проверяем регулярность шага, разрешая пропущенные отметки (кратные шаги).
-        double[] residuals = gaps.Select(gap =>
-        {
-            double multiple = Math.Max(1, Math.Round(gap / pitch));
-            return Math.Abs(gap - multiple * pitch) / pitch;
-        }).ToArray();
-        if (Median(residuals) > 0.28)
-            throw new InvalidOperationException("Деления шкалы распознаны неравномерно. Проверьте резкость и отсутствие посторонних линий.");
-
         double angleDegrees = NormalizeAngle((theta * 180 / Math.PI) + 90);
         double micrometersPerPixel = micrometersPerDivision * intervalCount / distance;
+        double crossAxis = Math.Cos(theta);
+        double scaleAxisCross = Math.Sin(theta);
+        var markCenters = positions.Select(position => new CalibrationMark(
+            position * scaleAxisX + centerMedian * crossAxis,
+            position * scaleAxisY + centerMedian * scaleAxisCross)).ToArray();
         return new MicrometerCalibrationResult(
             positions.Count,
             intervalCount,
             distance,
             micrometersPerPixel,
             angleDegrees,
-            pitch);
+            pitch,
+            markCenters);
     }
 
     private static List<Mark> FindElongatedComponents(byte[] pixels, int width, int height, byte threshold)
@@ -203,11 +241,12 @@ public static class MicrometerCalibrationAnalyzer
             double major = Math.Max(0, (xx + yy + discriminant) / 2);
             double minor = Math.Max(0, (xx + yy - discriminant) / 2);
             double componentLength = Math.Sqrt(12 * major);
-            double aspect = Math.Sqrt(major / Math.Max(0.05, minor));
+            double componentThickness = Math.Sqrt(12 * minor);
+            double aspect = componentLength / Math.Max(1, componentThickness);
             if (componentLength < minLength || aspect < 3.5) continue;
 
             double angle = 0.5 * Math.Atan2(2 * xy, xx - yy);
-            marks.Add(new Mark(meanX, meanY, angle, componentLength, aspect, (int)count));
+            marks.Add(new Mark(meanX, meanY, angle, componentLength, componentThickness, aspect, (int)count));
         }
         return marks;
     }
@@ -255,23 +294,6 @@ public static class MicrometerCalibrationAnalyzer
         }
         coherence = totalWeight <= 0 ? 0 : Math.Sqrt(sumCos * sumCos + sumSin * sumSin) / totalWeight;
         return totalWeight <= 0 ? seedAngle : 0.5 * Math.Atan2(sumSin, sumCos);
-    }
-
-    private static (int Start, int End) FindLargestWindow(double[] sortedValues, double width)
-    {
-        int bestStart = 0, bestEnd = -1, end = 0;
-        for (int start = 0; start < sortedValues.Length; start++)
-        {
-            if (end < start) end = start;
-            while (end + 1 < sortedValues.Length && sortedValues[end + 1] - sortedValues[start] <= width)
-                end++;
-            if (end - start > bestEnd - bestStart)
-            {
-                bestStart = start;
-                bestEnd = end;
-            }
-        }
-        return (bestStart, bestEnd);
     }
 
     private static List<double> MergeNearPositions(List<double> sorted, double tolerance)
@@ -362,10 +384,35 @@ public static class MicrometerCalibrationAnalyzer
         return top * (1 - wy) + bottom * wy;
     }
 
-    private static byte[] BlurGrayForScaleSearch(byte[] source, int width, int height)
+    private static byte[] ClipBrightPixelsToWhite(byte[] source)
     {
-        // 5-tap binomial kernel [1,4,6,4,1]/16, applied separably. It attenuates
-        // single-pixel grooves while preserving tick centers and overall image scale.
+        var histogram = new long[256];
+        foreach (byte value in source) histogram[value]++;
+        long target = (long)Math.Ceiling(source.LongLength * 0.85);
+        long cumulative = 0;
+        int backgroundLevel = 255;
+        for (int value = 0; value < histogram.Length; value++)
+        {
+            cumulative += histogram[value];
+            if (cumulative < target) continue;
+            backgroundLevel = value;
+            break;
+        }
+
+        // Use a fraction of the bright-field level rather than an absolute byte value;
+        // this remains useful when exposure changes while preserving the dark scale marks.
+        byte cutoff = (byte)Math.Clamp(Math.Round(backgroundLevel * 0.70), 80, 200);
+        var clipped = new byte[source.Length];
+        for (int i = 0; i < source.Length; i++)
+            clipped[i] = source[i] > cutoff ? (byte)255 : source[i];
+        return clipped;
+    }
+
+    private static byte[] BlurGrayForScaleSearch(byte[] source, int width, int height, int radiusScale)
+    {
+        // Dilated 5-tap binomial kernel [1,4,6,4,1]/16, applied separably. The sample
+        // spacing grows with source resolution so equivalent optical texture receives
+        // comparable blur when the camera outputs more pixels for the same field of view.
         ReadOnlySpan<int> kernel = [1, 4, 6, 4, 1];
         var horizontal = new byte[source.Length];
         var blurred = new byte[source.Length];
@@ -376,7 +423,7 @@ public static class MicrometerCalibrationAnalyzer
             {
                 int sum = 0;
                 for (int k = -2; k <= 2; k++)
-                    sum += kernel[k + 2] * source[row + Math.Clamp(x + k, 0, width - 1)];
+                    sum += kernel[k + 2] * source[row + Math.Clamp(x + k * radiusScale, 0, width - 1)];
                 horizontal[row + x] = (byte)((sum + 8) / 16);
             }
         }
@@ -385,7 +432,7 @@ public static class MicrometerCalibrationAnalyzer
         {
             int sum = 0;
             for (int k = -2; k <= 2; k++)
-                sum += kernel[k + 2] * horizontal[Math.Clamp(y + k, 0, height - 1) * width + x];
+                sum += kernel[k + 2] * horizontal[Math.Clamp(y + k * radiusScale, 0, height - 1) * width + x];
             blurred[y * width + x] = (byte)((sum + 8) / 16);
         }
         return blurred;

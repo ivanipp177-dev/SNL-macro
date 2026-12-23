@@ -30,9 +30,17 @@ public partial class App : Application
         _accessControl = new AccessControlStore();
         DispatcherUnhandledException += (_, args) =>
         {
-            _services?.GetService<ILogger<App>>()?.LogCritical(args.Exception, "Unhandled UI exception");
+            LogGlobalError("Unhandled UI exception", args.Exception);
             MessageBox.Show(args.Exception.Message, "nView-macro — ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            LogGlobalError("Unhandled process exception", args.ExceptionObject as Exception
+                ?? new InvalidOperationException(args.ExceptionObject?.ToString() ?? "Unknown fatal exception"));
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            LogGlobalError("Unobserved task exception", args.Exception);
+            args.SetObserved();
         };
 
         IReadOnlyList<AccountSummary> accounts = _accessControl.GetAccounts();
@@ -107,6 +115,21 @@ public partial class App : Application
         var window = _services.GetRequiredService<MainWindow>();
         MainWindow = window;
         window.Show();
+    }
+
+    private void LogGlobalError(string context, Exception exception)
+    {
+        try { _services?.GetService<ILogger<App>>()?.LogCritical(exception, "{ErrorContext}", context); }
+        catch { }
+        try
+        {
+            string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SNL-macro", "Logs");
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(Path.Combine(directory, "unhandled-errors.log"),
+                $"[{DateTimeOffset.Now:O}] {context}{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch { }
     }
 
     protected override void OnExit(ExitEventArgs e)

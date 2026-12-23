@@ -39,8 +39,8 @@ internal sealed class AppPreferences
     public List<string> RecentFiles { get; set; } = [];
     public VideoCodec RecordingCodec { get; set; } = VideoCodec.H264;
     public double RecordingFps { get; set; }
-    public int CurrentObjectiveMagnification { get; set; } = 4;
-    public List<int> StereoMagnifications { get; set; } = [1, 2, 3, 4, 5, 6];
+    public double CurrentObjectiveMagnification { get; set; } = 4.0;
+    public List<double> StereoMagnifications { get; set; } = [0.65, 1, 2, 3, 4, 5, 6];
     public List<double> FrontLensMagnifications { get; set; } = [0.75, 1.0, 2.0];
     public double SelectedFrontLensMagnification { get; set; } = 1.0;
     public double? CMountMagnification { get; set; }
@@ -130,18 +130,19 @@ internal sealed class AppPreferences
                 preferences.SnapshotFormat = ImageFileFormat.Png;
             preferences.MaximumRecentFiles = Math.Clamp(preferences.MaximumRecentFiles, 1, 15);
             preferences.RecentFiles ??= [];
+            preferences.RegisteredCameras ??= [];
             if (!Enum.IsDefined(preferences.RecordingCodec))
                 preferences.RecordingCodec = VideoCodec.H264;
             if (!double.IsFinite(preferences.RecordingFps) || preferences.RecordingFps < 0)
                 preferences.RecordingFps = 0;
-            preferences.StereoMagnifications ??= [1, 2, 3, 4, 5, 6];
+            preferences.StereoMagnifications ??= [0.65, 1, 2, 3, 4, 5, 6];
             preferences.StereoMagnifications = preferences.StereoMagnifications
                 .Where(value => value > 0)
                 .Distinct()
                 .Order()
                 .ToList();
             if (preferences.StereoMagnifications.Count == 0)
-                preferences.StereoMagnifications = [1, 2, 3, 4, 5, 6];
+                preferences.StereoMagnifications = [0.65, 1, 2, 3, 4, 5, 6];
             preferences.FrontLensMagnifications ??= [0.75, 1.0, 2.0];
             preferences.FrontLensMagnifications = preferences.FrontLensMagnifications
                 .Where(value => double.IsFinite(value) && value > 0)

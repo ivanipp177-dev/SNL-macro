@@ -11,9 +11,11 @@ public sealed record CalibrationRecord
     [JsonIgnore]
     public CalibrationScale Scale => new(MicrometersPerPixelX, MicrometersPerPixelY);
     public DateTimeOffset CalibratedAt { get; }
+    public CalibrationSource Source { get; }
 
     public CalibrationRecord(CalibrationKey key, double micrometersPerPixelX,
-        double micrometersPerPixelY, DateTimeOffset calibratedAt)
+        double micrometersPerPixelY, DateTimeOffset calibratedAt,
+        CalibrationSource source = CalibrationSource.Measured)
     {
         ArgumentNullException.ThrowIfNull(key);
         ValidateScale(micrometersPerPixelX, nameof(micrometersPerPixelX));
@@ -23,6 +25,7 @@ public sealed record CalibrationRecord
         MicrometersPerPixelX = micrometersPerPixelX;
         MicrometersPerPixelY = micrometersPerPixelY;
         CalibratedAt = calibratedAt;
+        Source = source;
     }
 
     private static void ValidateScale(double value, string parameterName)

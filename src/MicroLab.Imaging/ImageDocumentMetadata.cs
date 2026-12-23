@@ -19,7 +19,7 @@ public sealed class ImageDocumentMetadata
     public string? OriginalImageFileName { get; set; }
     public int ImageWidth { get; set; }
     public int ImageHeight { get; set; }
-    public int ObjectiveMagnification { get; set; }
+    public double ObjectiveMagnification { get; set; }
     public double? MicrometersPerPixelX { get; set; }
     public double? MicrometersPerPixelY { get; set; }
     /// <summary>When true, do not infer a different calibration from the output bitmap dimensions.</summary>

@@ -16,10 +16,16 @@ internal static class CalibrationStore
         if (!File.Exists(StoragePath)) return [];
         try
         {
-            return JsonSerializer.Deserialize<List<CalibrationRecord>>(File.ReadAllText(StoragePath)) ?? [];
+            List<CalibrationRecord>? records = JsonSerializer.Deserialize<List<CalibrationRecord>>(File.ReadAllText(StoragePath));
+            if (records is null || records.Any(record => record is null || record.Key is null ||
+                    !double.IsFinite(record.MicrometersPerPixelX) || record.MicrometersPerPixelX <= 0 ||
+                    !double.IsFinite(record.MicrometersPerPixelY) || record.MicrometersPerPixelY <= 0))
+                throw new JsonException("Calibration store contains an invalid record.");
+            return records;
         }
         catch (JsonException)
         {
+            if (File.Exists(StoragePath)) CorruptStorageBackup.Preserve(StoragePath);
             return [];
         }
         catch (IOException)

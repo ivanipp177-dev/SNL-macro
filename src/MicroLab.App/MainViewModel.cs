@@ -114,7 +114,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool HasRecentFiles => RecentFiles.Count > 0;
     public ObservableCollection<CameraInfo> Cameras { get; } = [];
     public ObservableCollection<Resolution> Resolutions { get; } = [];
-    public ObservableCollection<int> PreviewMagnifications { get; } = [];
+    public ObservableCollection<double> PreviewMagnifications { get; } = [];
     public ObservableCollection<double> FrontLensMagnifications { get; } = [];
     public ObservableCollection<MeasurementResultRow> MeasurementResultRows { get; } = [];
     public bool HasMeasurementResults => MeasurementResultRows.Count > 0;
@@ -123,7 +123,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private CameraInfo? _selectedCamera;
     [ObservableProperty] private Resolution? _selectedResolution;
     [ObservableProperty] private WorkspaceTab? _selectedWorkspaceTab;
-    [ObservableProperty] private int _currentObjectiveMagnification = 4;
+    [ObservableProperty] private double _currentObjectiveMagnification = 4.0;
     [ObservableProperty] private double _currentFrontLensMagnification = 1.0;
     [ObservableProperty] private bool _isLineMeasurementMode;
     [ObservableProperty] private bool _isCircleMeasurementMode;
@@ -239,16 +239,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get
         {
             CalibrationLookup lookup = GetCurrentCalibrationLookup();
+            if (lookup.Status == CalibrationValidityStatus.CroppedFrameRequiresCalibration)
+                return "Кадр обрезан или имеет другое соотношение сторон; перенос калибровки запрещён. Выполните отдельную калибровку этого режима.";
+            if (lookup.Status == CalibrationValidityStatus.ReferenceSelectionRequired)
+                return "Для этого разрешения нет калибровки-опоры. Выберите режим с отдельной калибровкой или откалибруйте текущую комбинацию разрешения и зума.";
+            if (lookup.Status == CalibrationValidityStatus.UnsupportedResolution)
+                return "Разрешение не поддерживается камерой и не может быть откалибровано как текущий режим.";
             if (lookup.Scale is null)
-                return $"Выполните калибровку по линейке с делениями 1 мм для зума {CurrentObjectiveMagnification}× и фронтальной линзы {CurrentFrontLensMagnification:0.##}×.";
+                return $"Выполните калибровку по линейке с делениями 1 мм для зума {CurrentObjectiveMagnification:0.##}× и фронтальной линзы {CurrentFrontLensMagnification:0.##}×.";
             if (lookup.Scale is not null && ToUniformScale(lookup.Scale) <= 0)
                 return "Калибровка содержит разные масштабы X/Y; измерения сейчас требуют одинакового масштаба по обеим осям.";
             if (ToUniformScale(lookup.Scale) <= 0)
-                return $"Сначала откалибруйте объектив {CurrentObjectiveMagnification}× для этой камеры.";
-            if (lookup.Status == CalibrationValidityStatus.AssumedResolutionRescaling)
-                return "Используется оценка по калибровке другого разрешения: масштаб пересчитан по соотношению размеров кадра и увеличений оптики.";
-            if (lookup.Status == CalibrationValidityStatus.AssumedCropSamePixelPitch)
-                return "Используется калибровка другого кадрирования без изменения масштаба пикселя.";
+                return $"Сначала откалибруйте зум {CurrentObjectiveMagnification:0.##}× для этой камеры.";
+            if (lookup.Status == CalibrationValidityStatus.CalculatedFromReference)
+                return "Используется вычисленная калибровка: масштаб рассчитан от выбранной опорной записи с учётом зума, фронтальной линзы, C-mount и разрешения.";
             return "Нарисуйте линию: нажмите левую кнопку в начале, отпустите в конце.";
         }
     }
@@ -260,7 +264,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (SelectedWorkspaceTab is SnapshotTab snapshot)
         {
-            int objective = snapshot.Metadata is { ObjectiveMagnification: > 0 } metadata
+            double objective = snapshot.Metadata is { ObjectiveMagnification: > 0 } metadata
                 ? metadata.ObjectiveMagnification : CurrentObjectiveMagnification;
             return FindCalibrationLookup(snapshot.Image.PixelWidth, snapshot.Image.PixelHeight,
                 objective, snapshot.Metadata, snapshot.Metadata?.CalibrationKey?.CameraId ?? snapshot.Metadata?.Camera?.DeviceId);
@@ -281,7 +285,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return lease is null ? null : (lease.Frame.Width, lease.Frame.Height);
     }
 
-    private CalibrationLookup FindCalibrationLookup(int width, int height, int objective,
+    private CalibrationLookup FindCalibrationLookup(int width, int height, double objective,
         ImageDocumentMetadata? imageMetadata, string? cameraId)
     {
         var resolution = new CalibrationResolution(width, height);
@@ -298,10 +302,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (imageMetadata?.CalibrationScaleIsAuthoritative == true)
             return default;
 
-        cameraId ??= _session.Camera?.Info.Id ?? SelectedCamera?.Id;
+        cameraId ??= GetCalibrationCameraId();
         if (string.IsNullOrWhiteSpace(cameraId)) return default;
 
-        CameraInfo? cameraInfo = _session.Camera?.Info is { } active && active.Id == cameraId
+        CameraInfo? cameraInfo = _session.Camera?.Info is { } active &&
+            (active.Id == cameraId || _session.Camera is ICameraIdentity activeIdentity && activeIdentity.SerialNumber == cameraId)
             ? active
             : Cameras.FirstOrDefault(camera => camera.Id == cameraId);
         var supported = cameraInfo?.Resolutions
@@ -426,7 +431,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ActiveMeasurementTool));
     }
 
-    partial void OnCurrentObjectiveMagnificationChanged(int value)
+    partial void OnCurrentObjectiveMagnificationChanged(double value)
     {
         if (IsEdfCapturing && value != _edfZoomMagnification)
             StopEdfCapture("EDF-захват остановлен: изменилось увеличение зума.");
@@ -448,8 +453,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void RefreshPreviewMagnifications()
     {
         PreviewMagnifications.Clear();
-        IEnumerable<int> available = _preferences.StereoMagnifications;
-        foreach (int value in available.Distinct().Order()) PreviewMagnifications.Add(value);
+        IEnumerable<double> available = _preferences.StereoMagnifications;
+        foreach (double value in available.Distinct().Order()) PreviewMagnifications.Add(value);
         if (PreviewMagnifications.Count > 0 && !PreviewMagnifications.Contains(CurrentObjectiveMagnification))
             CurrentObjectiveMagnification = PreviewMagnifications[0];
     }

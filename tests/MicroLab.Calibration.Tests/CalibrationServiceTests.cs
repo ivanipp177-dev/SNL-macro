@@ -10,14 +10,14 @@ public sealed class CalibrationServiceTests
     private static readonly CalibrationResolution FullHd = new(3840, 2160);
 
     private static OpticalSystemContext CreateContext(CalibrationResolution? extraSupported = null,
-        string cameraId = "camera-1", int objective = 20, double? adapter = 0.50, double frontLens = 1.0) =>
+        string cameraId = "camera-1", double objective = 20, double? adapter = 0.50, double frontLens = 1.0) =>
         new(cameraId, objective, adapter,
             extraSupported is { } extra ? new[] { Hd, extra } : new[] { Hd }, frontLens);
 
     private static CalibrationRecord CreateRecord(CalibrationResolution resolution,
-        string cameraId = "camera-1", int objective = 20,
-        double x = 0.125, double y = 0.125, DateTimeOffset? calibratedAt = null) =>
-        new(new CalibrationKey(cameraId, objective, resolution.Width, resolution.Height),
+        string cameraId = "camera-1", double objective = 20,
+        double x = 0.125, double y = 0.125, DateTimeOffset? calibratedAt = null, double? adapter = 0.50) =>
+        new(new CalibrationKey(cameraId, objective, resolution.Width, resolution.Height, 1.0, adapter),
             x, y, calibratedAt ?? DateTimeOffset.UtcNow);
 
     [Fact]
@@ -36,20 +36,23 @@ public sealed class CalibrationServiceTests
     }
 
     [Fact]
-    public void HigherOutputResolutionRescalesMicrometersPerPixelByPixelDensity()
+    public void DifferentResolutionRequiresAnExplicitReferenceInsteadOfAutomaticPixelRatioScaling()
     {
-        var service = new CalibrationService([CreateRecord(Hd, x: 0.2, y: 0.2)]);
+        var reference = CreateRecord(Hd, x: 0.2, y: 0.2);
+        var service = new CalibrationService([reference]);
         var context = CreateContext(extraSupported: FullHd);
 
-        CalibrationScale? scale = service.GetScaleForCurrentMode(context, FullHd);
-        var validation = service.Validate(context, FullHd);
+        CalibrationScale? automaticScale = service.GetScaleForCurrentMode(context, FullHd);
+        var automatic = service.Validate(context, FullHd);
+        var explicitlyReferenced = service.Validate(context, FullHd, reference.Key);
 
-        Assert.NotNull(scale);
-        Assert.Equal(0.1, scale.MicrometersPerPixelX, 12);
-        Assert.Equal(0.1, scale.MicrometersPerPixelY, 12);
-        Assert.Equal(CalibrationValidityStatus.AssumedResolutionRescaling, validation.Status);
-        Assert.True(validation.IsValid);
-        Assert.False(validation.IsExact);
+        Assert.Null(automaticScale);
+        Assert.Equal(CalibrationValidityStatus.ReferenceSelectionRequired, automatic.Status);
+        Assert.Equal(CalibrationValidityStatus.CalculatedFromReference, explicitlyReferenced.Status);
+        Assert.Equal(0.1, explicitlyReferenced.Record!.MicrometersPerPixelX, 12);
+        Assert.Equal(0.1, explicitlyReferenced.Record.MicrometersPerPixelY, 12);
+        Assert.True(explicitlyReferenced.IsValid);
+        Assert.False(explicitlyReferenced.IsExact);
     }
 
     [Fact]
@@ -66,7 +69,7 @@ public sealed class CalibrationServiceTests
     [Theory]
     [InlineData("camera-2", 20)]
     [InlineData("camera-1", 40)]
-    public void RejectsCalibrationFromDifferentCameraOrObjective(string cameraId, int objective)
+    public void RejectsCalibrationFromDifferentCameraOrObjective(string cameraId, double objective)
     {
         var service = new CalibrationService([CreateRecord(Hd)]);
         var context = CreateContext(cameraId: cameraId, objective: objective);
@@ -76,13 +79,29 @@ public sealed class CalibrationServiceTests
     }
 
     [Fact]
-    public void CMountIsInformationalAndDoesNotAffectCalibrationKey()
+    public void CMountIsPartOfCalibrationKeyAndPreventsCrossAdapterReuse()
     {
         var service = new CalibrationService([CreateRecord(Hd)]);
         var context = CreateContext(adapter: 0.75);
 
-        Assert.Equal(CalibrationValidityStatus.Valid, service.Validate(context, Hd).Status);
-        Assert.NotNull(service.GetScaleForCurrentMode(context, Hd));
+        Assert.Equal(CalibrationValidityStatus.MissingCalibration, service.Validate(context, Hd).Status);
+        Assert.Null(service.GetScaleForCurrentMode(context, Hd));
+    }
+
+    [Fact]
+    public void CalculatesAcrossCMountOnlyWhenThatReferenceIsExplicitlySelected()
+    {
+        var referenceKey = new CalibrationKey("camera-1", 4, Hd.Width, Hd.Height, 1.0, 0.50);
+        var record = new CalibrationRecord(referenceKey, 3.0, 3.0, DateTimeOffset.UtcNow);
+        var service = new CalibrationService([record]);
+        var target = new OpticalSystemContext("camera-1", 4, 0.75, [Hd]);
+
+        var result = service.Validate(target, Hd, referenceKey);
+
+        Assert.Equal(CalibrationValidityStatus.CalculatedFromReference, result.Status);
+        Assert.Equal(2.0, result.Record!.MicrometersPerPixelX);
+        Assert.Equal(0.75, result.Record.Key.CMountMagnification);
+        Assert.Equal(0.75, target.CMountMagnification);
     }
 
     [Fact]
@@ -129,13 +148,70 @@ public sealed class CalibrationServiceTests
         Assert.NotNull(extrapolated);
         Assert.Equal(2.5, extrapolated.MicrometersPerPixelX);
         Assert.Equal(2.5, extrapolated.MicrometersPerPixelY);
-        Assert.Equal(CalibrationValidityStatus.AssumedResolutionRescaling,
+        Assert.Equal(CalibrationValidityStatus.CalculatedFromReference,
             service.Validate(zoomFour, Hd).Status);
         CalibrationScale? lensExtrapolated = service.GetScaleForCurrentMode(otherFrontLens, Hd);
         Assert.NotNull(lensExtrapolated);
         Assert.Equal(1.875, lensExtrapolated.MicrometersPerPixelX);
         var zoomFour4k = new OpticalSystemContext("camera-1", 4, null, [Hd, FullHd], 1.0);
         Assert.Equal(0.9375, service.GetScaleForCurrentMode(zoomFour4k, FullHd)?.MicrometersPerPixelX);
+    }
+
+    [Fact]
+    public void DiagonalResolutionAndZoomMeasurementsUseOnlyTheSameResolutionAsReference()
+    {
+        var lowResolution = new CalibrationResolution(1920, 1080);
+        var highResolution = new CalibrationResolution(3840, 2160);
+        var highAtOneX = new CalibrationRecord(
+            new CalibrationKey("serial-1", 1, highResolution.Width, highResolution.Height, 1.0, 0.50),
+            1.0, 1.0, DateTimeOffset.UtcNow);
+        var lowAtTwoX = new CalibrationRecord(
+            new CalibrationKey("serial-1", 2, lowResolution.Width, lowResolution.Height, 1.0, 0.50),
+            4.0, 4.0, DateTimeOffset.UtcNow);
+        var service = new CalibrationService([highAtOneX, lowAtTwoX]);
+        var highAtTwoXContext = new OpticalSystemContext("serial-1", 2, 0.50, [highResolution]);
+        var lowAtOneXContext = new OpticalSystemContext("serial-1", 1, 0.50, [lowResolution]);
+
+        var highAtTwoX = service.Validate(highAtTwoXContext, highResolution);
+        var lowAtOneX = service.Validate(lowAtOneXContext, lowResolution);
+
+        Assert.Equal(0.5, highAtTwoX.Record!.MicrometersPerPixelX);
+        Assert.Equal(8.0, lowAtOneX.Record!.MicrometersPerPixelX);
+        Assert.Equal(highResolution.Width, highAtTwoX.Record.Key.Width);
+        Assert.Equal(lowResolution.Width, lowAtOneX.Record.Key.Width);
+    }
+
+    [Fact]
+    public void RejectsAspectRatioChangeAsCropInsteadOfExtrapolating()
+    {
+        var cropped = new CalibrationResolution(1920, 1000);
+        var service = new CalibrationService([CreateRecord(Hd)]);
+        var context = CreateContext(extraSupported: cropped);
+
+        var result = service.Validate(context, cropped);
+
+        Assert.Equal(CalibrationValidityStatus.CroppedFrameRequiresCalibration, result.Status);
+        Assert.Null(result.Record);
+        Assert.Null(service.GetScaleForCurrentMode(context, cropped));
+    }
+
+    [Fact]
+    public void LetsCallerChooseReferenceCalibration()
+    {
+        var refAKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height, 1.0, 0.50);
+        var refBKey = new CalibrationKey("camera-1", 3, Hd.Width, Hd.Height, 1.0, 0.50);
+        var service = new CalibrationService([
+            new CalibrationRecord(refAKey, 8, 8, DateTimeOffset.UtcNow),
+            new CalibrationRecord(refBKey, 6, 6, DateTimeOffset.UtcNow),
+        ]);
+        var target = new OpticalSystemContext("camera-1", 4, 0.50, [Hd]);
+
+        var fromA = service.Validate(target, Hd, refAKey);
+        var fromB = service.Validate(target, Hd, refBKey);
+
+        Assert.Equal(4.0, fromA.Record!.MicrometersPerPixelX);
+        Assert.Equal(3.0, fromB.Record!.MicrometersPerPixelX);
+        Assert.Equal(CalibrationSource.CalculatedFromReference, fromA.Record?.Source);
     }
 
     [Fact]

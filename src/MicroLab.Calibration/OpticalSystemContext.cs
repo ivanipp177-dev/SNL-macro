@@ -4,12 +4,12 @@ namespace MicroLab.Calibration;
 public sealed class OpticalSystemContext
 {
     public string CameraId { get; }
-    public int ObjectiveMagnification { get; }
+    public double ObjectiveMagnification { get; }
     public double? CMountMagnification { get; }
     public double FrontLensMagnification { get; }
     public IReadOnlySet<CalibrationResolution> SupportedResolutions { get; }
 
-    public OpticalSystemContext(string cameraId, int objectiveMagnification, double? cMountMagnification,
+    public OpticalSystemContext(string cameraId, double objectiveMagnification, double? cMountMagnification,
         IEnumerable<CalibrationResolution> supportedResolutions, double frontLensMagnification = 1.0)
     {
         ArgumentNullException.ThrowIfNull(supportedResolutions);
@@ -31,5 +31,6 @@ public sealed class OpticalSystemContext
     public bool Supports(CalibrationResolution resolution) => SupportedResolutions.Contains(resolution);
 
     public CalibrationKey CreateKey(CalibrationResolution resolution) =>
-        new(CameraId, ObjectiveMagnification, resolution.Width, resolution.Height, FrontLensMagnification);
+        new(CameraId, ObjectiveMagnification, resolution.Width, resolution.Height, FrontLensMagnification,
+            CMountMagnification);
 }

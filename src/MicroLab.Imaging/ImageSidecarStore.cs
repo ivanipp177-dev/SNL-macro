@@ -139,7 +139,7 @@ public static class ImageSidecarStore
         public string? OriginalImageFileName { get; set; }
         public int ImageWidth { get; set; }
         public int ImageHeight { get; set; }
-        public int ObjectiveMagnification { get; set; }
+        public double ObjectiveMagnification { get; set; }
         public double? MicrometersPerPixelX { get; set; }
         public double? MicrometersPerPixelY { get; set; }
         public CalibrationKey? CalibrationKey { get; set; }

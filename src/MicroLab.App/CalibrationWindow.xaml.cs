@@ -19,19 +19,22 @@ public partial class CalibrationWindow : Window
     private readonly BitmapSource? _currentImage;
     private readonly List<CalibrationRecordModel> _records;
     private readonly string? _cameraId;
-    private readonly int[] _objectiveMagnifications;
+    private readonly double[] _objectiveMagnifications;
     private readonly Resolution[] _supportedResolutions;
     private readonly double[] _frontLensMagnifications;
+    private readonly double? _cMountMagnification;
     private readonly Dictionary<DataGridColumn, Resolution> _resolutionColumns = [];
     private readonly ObservableCollection<CalibrationTableRow> _rows = [];
     private DataGridColumn? _selectedResolutionColumn;
 
     public CalibrationWindow(BitmapSource? currentImage, IEnumerable<CalibrationRecordModel> existingRecords,
-        string? cameraId, int selectedObjectiveMagnification,
-        IEnumerable<Resolution> supportedResolutions, IEnumerable<int>? stereoMagnifications = null,
-        IEnumerable<double>? frontLensMagnifications = null, double selectedFrontLensMagnification = 1.0)
+        string? cameraId, double selectedObjectiveMagnification,
+        IEnumerable<Resolution> supportedResolutions, IEnumerable<double>? stereoMagnifications = null,
+        IEnumerable<double>? frontLensMagnifications = null, double selectedFrontLensMagnification = 1.0,
+        double? cMountMagnification = null)
     {
         InitializeComponent();
+        _cMountMagnification = cMountMagnification;
         _frontLensMagnifications = (frontLensMagnifications ?? [selectedFrontLensMagnification])
             .Where(value => double.IsFinite(value) && value > 0).Distinct().Order().ToArray();
         if (_frontLensMagnifications.Length == 0) _frontLensMagnifications = [1.0];
@@ -78,8 +81,9 @@ public partial class CalibrationWindow : Window
     }
 
     public IReadOnlyList<CalibrationRecordModel> CalibrationRecords => _records;
-    public int SelectedObjectiveMagnification =>
-        ObjectiveComboBox.SelectedItem is int value ? value : _objectiveMagnifications[0];
+    public IReadOnlyList<CalibrationMark> CalibrationMarks { get; private set; } = Array.Empty<CalibrationMark>();
+    public double SelectedObjectiveMagnification =>
+        ObjectiveComboBox.SelectedItem is double value ? value : _objectiveMagnifications[0];
     public double SelectedFrontLensMagnification =>
         FrontLensComboBox.SelectedItem is double value ? value : _frontLensMagnifications[0];
 
@@ -105,24 +109,28 @@ public partial class CalibrationWindow : Window
         {
             BitmapSource image = GetInputImage();
             string cameraId = _cameraId ??
-                throw new InvalidOperationException("Выберите камеру или калибруйте снимок, содержащий ID камеры.");
+                throw new InvalidOperationException("Выберите камеру или используйте снимок с зарегистрированным S/N камеры.");
             byte[] grayscale = ToGrayscalePixels(image);
             var result = MicroLab.Calibration.MicrometerCalibrationAnalyzer.Analyze(grayscale, image.PixelWidth,
                 image.PixelHeight, 1000.0);
-            int selectedObjective = SelectedObjectiveMagnification;
+            CalibrationMarks = result.Marks;
+            double selectedObjective = SelectedObjectiveMagnification;
             double selectedFrontLens = SelectedFrontLensMagnification;
-            int[] magnifications = AllObjectivesRadio.IsChecked == true
+            double[] magnifications = AllObjectivesRadio.IsChecked == true
                 ? _objectiveMagnifications
                 : [selectedObjective];
 
-            foreach (int magnification in magnifications)
+            foreach (double magnification in magnifications)
             {
                 // Экстраполяция по отношению зумов сохраняет выбранную фронтальную линзу.
                 double scaleFactor = (double)selectedObjective / magnification;
                 var key = new CalibrationKey(cameraId, magnification, image.PixelWidth, image.PixelHeight,
-                    selectedFrontLens);
+                    selectedFrontLens, _cMountMagnification);
                 double scale = result.MicrometersPerPixel * scaleFactor;
-                var record = new CalibrationRecordModel(key, scale, scale, DateTimeOffset.Now);
+                var source = Math.Abs(magnification - selectedObjective) < 1e-9
+                    ? CalibrationSource.Measured
+                    : CalibrationSource.CalculatedFromReference;
+                var record = new CalibrationRecordModel(key, scale, scale, DateTimeOffset.Now, source);
                 int existingIndex = _records.FindIndex(item => item.Key == key);
                 if (existingIndex >= 0) _records[existingIndex] = record;
                 else _records.Add(record);
@@ -204,12 +212,12 @@ public partial class CalibrationWindow : Window
             _resolutionColumns[column] = resolution;
         }
 
-        foreach (int magnification in _objectiveMagnifications)
+        foreach (double magnification in _objectiveMagnifications)
         {
             var values = new Dictionary<string, string>();
             var objectiveRecords = _records
                 .Where(item => item.Key.CameraId == _cameraId &&
-                    item.Key.ObjectiveMagnification > 0)
+                    item.Key.CMountMagnification == _cMountMagnification && item.Key.ObjectiveMagnification > 0)
                 .ToArray();
             foreach (Resolution resolution in _supportedResolutions)
             {
@@ -217,19 +225,10 @@ public partial class CalibrationWindow : Window
                     .Where(item => item.Key.Width == resolution.Width && item.Key.Height == resolution.Height)
                     .OrderBy(item => Math.Abs(item.Key.ObjectiveMagnification - magnification) +
                         Math.Abs(item.Key.FrontLensMagnification - SelectedFrontLensMagnification))
+                    .ThenBy(item => item.Source == CalibrationSource.Measured ? 0 : 1)
                     .ThenByDescending(item => item.CalibratedAt)
                     .FirstOrDefault();
-                bool isApproximation = false;
-                if (record is null)
-                {
-                    record = objectiveRecords
-                        .OrderBy(item => Math.Abs(item.Key.ObjectiveMagnification - magnification) +
-                            Math.Abs(item.Key.FrontLensMagnification - SelectedFrontLensMagnification))
-                        .ThenByDescending(item => item.CalibratedAt)
-                        .FirstOrDefault();
-                    isApproximation = record is not null;
-                }
-
+                bool isApproximation = record?.Source == CalibrationSource.CalculatedFromReference;
                 double scaleFactorX = 1.0;
                 double scaleFactorY = 1.0;
                 if (record is not null)
@@ -336,6 +335,7 @@ public partial class CalibrationWindow : Window
             return;
         _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
             record.Key.ObjectiveMagnification == row.Magnification &&
+            record.Key.CMountMagnification == _cMountMagnification &&
             Math.Abs(record.Key.FrontLensMagnification - SelectedFrontLensMagnification) < 1e-9);
         CalibrationResultText.Text = $"Удалены калибровки {itemName} {row.Magnification}×.";
         RefreshTable();
@@ -358,6 +358,7 @@ public partial class CalibrationWindow : Window
             return;
         _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
             record.Key.Width == resolution.Width && record.Key.Height == resolution.Height &&
+            record.Key.CMountMagnification == _cMountMagnification &&
             Math.Abs(record.Key.FrontLensMagnification - SelectedFrontLensMagnification) < 1e-9);
         CalibrationResultText.Text = $"Удалены калибровки для {resolution.Width} × {resolution.Height}.";
         RefreshTable();
@@ -368,9 +369,9 @@ public partial class CalibrationWindow : Window
     private void Save_Click(object sender, RoutedEventArgs e) => DialogResult = true;
 }
 
-public sealed class CalibrationTableRow(int magnification, Dictionary<string, string> pixelSizes)
+public sealed class CalibrationTableRow(double magnification, Dictionary<string, string> pixelSizes)
 {
-    public int Magnification { get; } = magnification;
+    public double Magnification { get; } = magnification;
     public string Objective => $"{Magnification}×";
     public Dictionary<string, string> PixelSizes { get; } = pixelSizes;
 }

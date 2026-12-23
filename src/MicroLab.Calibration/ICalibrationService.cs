@@ -14,7 +14,7 @@ public interface ICalibrationService
         CalibrationResolution imageResolution);
 
     CalibrationValidationResult Validate(OpticalSystemContext opticalSystem,
-        CalibrationResolution currentResolution);
+        CalibrationResolution currentResolution, CalibrationKey? referenceKey = null);
 
     bool IsCalibrationValid(OpticalSystemContext opticalSystem,
         CalibrationResolution currentResolution);

@@ -6,7 +6,7 @@ namespace MicroLab.Calibration.Tests;
 public sealed class CalibrationModelTests
 {
     [Fact]
-    public void KeyEqualityIncludesCameraZoomFrontLensAndBothResolutionDimensionsButNotCMount()
+    public void KeyEqualityIncludesCameraZoomCMountFrontLensAndBothResolutionDimensions()
     {
         var key = new CalibrationKey("cam-01", 20, 1920, 1080);
 
@@ -15,6 +15,15 @@ public sealed class CalibrationModelTests
         Assert.NotEqual(key, new CalibrationKey("cam-01", 40, 1920, 1080));
         Assert.NotEqual(key, new CalibrationKey("cam-01", 20, 1280, 1080));
         Assert.NotEqual(key, new CalibrationKey("cam-01", 20, 1920, 720));
+        Assert.NotEqual(key, new CalibrationKey("cam-01", 20, 1920, 1080, 1.0, 0.75));
+    }
+
+    [Fact]
+    public void KeyAcceptsClassicFractionalZoomAndCameraSerial()
+    {
+        var key = new CalibrationKey("TP240410161932DE071530AECB454E4", 0.65, 1920, 1080);
+        Assert.Equal(0.65, key.ObjectiveMagnification);
+        Assert.Equal("TP240410161932DE071530AECB454E4", key.CameraId);
     }
 
     [Fact]
@@ -73,6 +82,17 @@ public sealed class CalibrationModelTests
     }
 
     [Fact]
+    public void CalibrationRecordPersistsMeasuredOrCalculatedSource()
+    {
+        var measured = new CalibrationRecord(new CalibrationKey("camera", 0.65, 640, 480),
+            0.2, 0.2, DateTimeOffset.UtcNow, CalibrationSource.Measured);
+        var calculated = new CalibrationRecord(new CalibrationKey("camera", 1.5, 640, 480),
+            0.1, 0.1, DateTimeOffset.UtcNow, CalibrationSource.CalculatedFromReference);
+        Assert.Equal(CalibrationSource.Measured, JsonSerializer.Deserialize<CalibrationRecord>(JsonSerializer.Serialize(measured))?.Source);
+        Assert.Equal(CalibrationSource.CalculatedFromReference, JsonSerializer.Deserialize<CalibrationRecord>(JsonSerializer.Serialize(calculated))?.Source);
+    }
+
+    [Fact]
     public void CalibrationRecordWithoutOptionalLensFieldDefaultsToOneX()
     {
         const string json = """{"Key":{"CameraId":"camera-old","ObjectiveMagnification":10,"Width":640,"Height":480},"MicrometersPerPixelX":0.2,"MicrometersPerPixelY":0.2,"CalibratedAt":"2026-01-01T00:00:00+00:00"}""";
@@ -81,6 +101,7 @@ public sealed class CalibrationModelTests
 
         Assert.NotNull(restored);
         Assert.Equal(1.0, restored.Key.FrontLensMagnification);
+        Assert.Equal(CalibrationSource.Measured, restored.Source);
     }
 
     [Fact]

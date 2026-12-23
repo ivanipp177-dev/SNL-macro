@@ -1,13 +1,40 @@
 {
   "version": "0.2.0",
   "configurations": [
-    { "name": "MicroLab", "type": "coreclr", "request": "launch", "preLaunchTask": "build",
-      "program": "${workspaceFolder}/src/MicroLab.App/bin/Debug/net10.0-windows/MicroLab.exe", "cwd": "${workspaceFolder}" },
-    { "name": "MicroLab (эмулятор)", "type": "coreclr", "request": "launch", "preLaunchTask": "build",
-      "program": "${workspaceFolder}/src/MicroLab.App/bin/Debug/net10.0-windows/MicroLab.exe", "args": ["--sim"], "cwd": "${workspaceFolder}" },
-    { "name": "Camera.TestApp", "type": "coreclr", "request": "launch", "preLaunchTask": "build",
-      "program": "${workspaceFolder}/samples/Camera.TestApp/bin/Debug/net10.0-windows/Camera.TestApp.exe", "cwd": "${workspaceFolder}" },
-    { "name": "Recording.TestApp (эмулятор)", "type": "coreclr", "request": "launch", "preLaunchTask": "build",
-      "program": "${workspaceFolder}/samples/Recording.TestApp/bin/Debug/net10.0/Recording.TestApp.dll", "args": ["--sim", "--seconds", "5"], "console": "integratedTerminal", "cwd": "${workspaceFolder}" }
+    {
+      "name": "nView-macro",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/src/MicroLab.App/bin/Debug/net10.0-windows/nView-macro.dll",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "nView-macro (эмулятор)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/src/MicroLab.App/bin/Debug/net10.0-windows/nView-macro.dll",
+      "args": ["--sim"],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Camera.TestApp",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/samples/Camera.TestApp/bin/Debug/net10.0-windows/Camera.TestApp.exe",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Recording.TestApp (эмулятор)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/samples/Recording.TestApp/bin/Debug/net10.0/Recording.TestApp.dll",
+      "args": ["--sim", "--seconds", "5"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    }
   ]
 }

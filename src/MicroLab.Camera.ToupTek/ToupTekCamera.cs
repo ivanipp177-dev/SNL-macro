@@ -38,7 +38,7 @@ public sealed class ToupTekCameraProvider : ICameraProvider
                     (d.model.flag & (ulong)Toupcam.eFLAG.FLAG_MONO) != 0,
                     Enumerable.Range(0, (int)Math.Min(d.model.preview, (uint)d.model.res.Length))
                         .Select(i => new Resolution(i, (int)d.model.res[i].width, (int)d.model.res[i].height))
-                        .ToList()))
+                        .ToList()) { Model = d.model.name })
                 .ToList();
         }
         catch (DllNotFoundException ex)
@@ -82,7 +82,7 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls, ICameraOrient
     }
 
     public CameraInfo Info { get; }
-    public string Model => Info.Name;
+    public string Model => Info.Model ?? Info.Name;
     public string SerialNumber => ReadSerialNumber(_cam);
     public Resolution? CurrentResolution { get; private set; }
 

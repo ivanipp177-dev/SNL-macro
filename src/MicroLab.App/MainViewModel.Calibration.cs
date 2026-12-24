@@ -83,7 +83,7 @@ public sealed partial class MainViewModel
     public IReadOnlyList<CalibrationRecordModel> GetCalibrationRecords()
     {
         EnsureAdminCalibrationAccess();
-        return CalibrationStore.Load();
+        return _calibrationRecords.ToArray();
     }
 
     public IReadOnlyList<CalibrationRecordModel> GetCalibrationReferenceCandidates()
@@ -94,11 +94,15 @@ public sealed partial class MainViewModel
         if (string.IsNullOrWhiteSpace(cameraId)) return Array.Empty<CalibrationRecordModel>();
         double aspect = snapshot.Image.PixelWidth / (double)snapshot.Image.PixelHeight;
         double? targetCMount = snapshot.Metadata?.CalibrationKey?.CMountMagnification ?? _preferences.CMountMagnification;
-        return CalibrationStore.Load()
+        return _calibrationRecords
             .Where(record => record.Key.CameraId == cameraId &&
                 Math.Abs(record.Key.Width / (double)record.Key.Height - aspect) <= 1e-6 &&
                 (record.Key.CMountMagnification is null) == (targetCMount is null))
-            .OrderBy(record => record.Source == CalibrationSource.Measured ? 0 : 1)
+            .OrderBy(record => record.Key.Width)
+            .ThenBy(record => record.Key.Height)
+            .ThenBy(record => record.Key.ObjectiveMagnification)
+            .ThenBy(record => record.Key.FrontLensMagnification)
+            .ThenBy(record => record.Source == CalibrationSource.Measured ? 0 : 1)
             .ThenByDescending(record => record.CalibratedAt)
             .ToArray();
     }
@@ -141,7 +145,8 @@ public sealed partial class MainViewModel
         EnsureAdminCalibrationAccess();
         List<CalibrationRecordModel> sharedRecords = records.ToList();
         CalibrationStore.Save(sharedRecords);
-        _calibrationService.ReplaceRecords(sharedRecords);
+        _calibrationRecords = sharedRecords.ToArray();
+        _calibrationService.ReplaceRecords(_calibrationRecords);
         NotifyCalibrationState();
     }
 

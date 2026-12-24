@@ -51,6 +51,30 @@ public sealed class SessionMethodTests
     }
 
     [Fact]
+    public void SessionJournalSkipsCorruptedRecordAndContinuesReadingLaterEvents()
+    {
+        string parent = Helpers.TempDir();
+        var created = SessionWorkspace.Create(parent, "Sample", "Operator");
+        string path = Path.Combine(created.Record.Folder, "events.jsonl");
+        var before = new SessionEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, "note", "before corruption");
+        var after = new SessionEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, "note", "after corruption");
+        string corruptedMultiline = """
+            {
+              "Id": "truncated",
+              "Message": "unfinished"
+            """;
+        File.WriteAllText(path,
+            JsonSerializer.Serialize(before) + Environment.NewLine +
+            """{"invalid": }""" + Environment.NewLine + corruptedMultiline +
+            JsonSerializer.Serialize(after) + Environment.NewLine);
+
+        var reopened = SessionWorkspace.Open(created.Record.Folder);
+
+        Assert.Contains(reopened.ReadEvents(), item => item.Message == "before corruption");
+        Assert.Contains(reopened.ReadEvents(), item => item.Message == "after corruption");
+    }
+
+    [Fact]
     public void NewSessionJournalIsCompactUtf8WithoutBom()
     {
         string parent = Helpers.TempDir();

@@ -24,6 +24,8 @@ public sealed class ImageDocumentMetadata
     public double? MicrometersPerPixelY { get; set; }
     /// <summary>When true, do not infer a different calibration from the output bitmap dimensions.</summary>
     public bool CalibrationScaleIsAuthoritative { get; set; }
+    /// <summary>Описание HDR/EDF и параметров обработки, сохраняемое в sidecar.</summary>
+    public string? ProcessingDescription { get; set; }
     public CalibrationKey? CalibrationKey { get; set; }
     /// <summary>Explicit user-selected source calibration used to scale this snapshot.</summary>
     public CalibrationKey? CalibrationReferenceKey { get; set; }

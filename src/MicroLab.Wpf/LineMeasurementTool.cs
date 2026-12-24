@@ -67,8 +67,7 @@ public sealed class LineMeasurementTool : IMeasurementTool
         Point end = context.ImageToView(endImage);
         drawingContext.DrawLine(new Pen(new SolidColorBrush(context.LineColor), 2.2), start, end);
         double pixelLength = (endImage - startImage).Length;
-        DrawLabel(drawingContext,
-            $"{context.FormatMeasurement(pixelLength * micrometersPerPixel)} мкм · {pixelLength.ToString("0.0", CultureInfo.CurrentCulture)} px",
+        DrawLabel(drawingContext, FormatLengthLabel(pixelLength * micrometersPerPixel, pixelLength, context),
             start, end, context.ViewSize, context.PixelsPerDip);
     }
 
@@ -182,8 +181,7 @@ public sealed class LineMeasurementTool : IMeasurementTool
         double pixelLength = (endImage - startImage).Length;
         Color color = selected ? Color.FromRgb(64, 196, 255) : context.LineColor;
         drawingContext.DrawLine(new Pen(new SolidColorBrush(color), 2.2), start, end);
-        DrawLabel(drawingContext,
-            $"{context.FormatMeasurement(line.DistanceMicrometers)} мкм · {pixelLength.ToString("0.0", CultureInfo.CurrentCulture)} px",
+        DrawLabel(drawingContext, FormatLengthLabel(line.DistanceMicrometers, pixelLength, context),
             start, end, context.ViewSize, context.PixelsPerDip);
         if (selected) DrawHandles(drawingContext, start, end);
     }
@@ -209,6 +207,11 @@ public sealed class LineMeasurementTool : IMeasurementTool
         if ((viewPoint - end).Length <= HandleHitRadius) return EndHandle;
         return null;
     }
+
+    private static string FormatLengthLabel(double micrometers, double pixels, MeasurementToolContext context) =>
+        context.ShowPixelLength
+            ? $"{context.FormatMeasurement(micrometers)} мкм · {pixels.ToString("0.0", CultureInfo.CurrentCulture)} px"
+            : $"{context.FormatMeasurement(micrometers)} мкм";
 
     private static void GetScreenEndpoints(DomainLineMeasurement line, MeasurementToolContext context,
         out Point start, out Point end)

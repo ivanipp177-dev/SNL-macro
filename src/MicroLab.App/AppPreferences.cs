@@ -48,6 +48,7 @@ internal sealed class AppPreferences
     public int MeasurementSignificantDigits { get; set; } = 2;
     public string MeasurementLineColorHex { get; set; } = "#FFFFFF00";
     public double ScaleBarLengthMicrometers { get; set; } = 10;
+    public bool DuplicateLinearDimensionsInPixels { get; set; } = true;
     public MeasurementResultFormat MeasurementResultFileFormat { get; set; } = MeasurementResultFormat.Markdown;
     public string? CameraProvider { get; set; }
     public string? CameraId { get; set; }

@@ -163,7 +163,7 @@ public sealed class CalibrationServiceTests
     }
 
     [Fact]
-    public void DiagonalResolutionAndZoomMeasurementsUseOnlyTheSameResolutionAsReference()
+    public void DiagonalResolutionAndZoomMeasurementsRequireExplicitReferences()
     {
         var lowResolution = new CalibrationResolution(1920, 1080);
         var highResolution = new CalibrationResolution(3840, 2160);
@@ -177,13 +177,23 @@ public sealed class CalibrationServiceTests
         var highAtTwoXContext = new OpticalSystemContext("serial-1", 2, 0.50, [highResolution]);
         var lowAtOneXContext = new OpticalSystemContext("serial-1", 1, 0.50, [lowResolution]);
 
-        var highAtTwoX = service.Validate(highAtTwoXContext, highResolution);
-        var lowAtOneX = service.Validate(lowAtOneXContext, lowResolution);
+        var highWithoutReference = service.Validate(highAtTwoXContext, highResolution);
+        var lowWithoutReference = service.Validate(lowAtOneXContext, lowResolution);
+
+        Assert.Equal(CalibrationValidityStatus.ReferenceSelectionRequired, highWithoutReference.Status);
+        Assert.Null(highWithoutReference.Record);
+        Assert.Equal(CalibrationValidityStatus.ReferenceSelectionRequired, lowWithoutReference.Status);
+        Assert.Null(lowWithoutReference.Record);
+
+        var highAtTwoX = service.Validate(highAtTwoXContext, highResolution, highAtOneX.Key);
+        var lowAtOneX = service.Validate(lowAtOneXContext, lowResolution, lowAtTwoX.Key);
 
         Assert.Equal(0.5, highAtTwoX.Record!.MicrometersPerPixelX);
         Assert.Equal(8.0, lowAtOneX.Record!.MicrometersPerPixelX);
         Assert.Equal(highResolution.Width, highAtTwoX.Record.Key.Width);
         Assert.Equal(lowResolution.Width, lowAtOneX.Record.Key.Width);
+        Assert.Equal(highAtOneX.Key, highAtTwoX.ReferenceKey);
+        Assert.Equal(lowAtTwoX.Key, lowAtOneX.ReferenceKey);
     }
 
     [Fact]
@@ -215,8 +225,10 @@ public sealed class CalibrationServiceTests
         var fromB = service.Validate(target, Hd, refBKey);
 
         Assert.Equal(4.0, fromA.Record!.MicrometersPerPixelX);
-        Assert.Equal(3.0, fromB.Record!.MicrometersPerPixelX);
+        Assert.Equal(4.5, fromB.Record!.MicrometersPerPixelX);
         Assert.Equal(CalibrationSource.CalculatedFromReference, fromA.Record?.Source);
+        Assert.Equal(refAKey, fromA.ReferenceKey);
+        Assert.Equal(refBKey, fromB.ReferenceKey);
     }
 
     [Fact]

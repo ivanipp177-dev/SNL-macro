@@ -162,7 +162,7 @@ public sealed class MicrometerCalibrationAnalyzerTests
         const int width = 2048;
         const int height = 256;
         byte[] gray = Enumerable.Repeat((byte)245, width * height).ToArray();
-        int[] positions = [100, 290, 480, 670, 860, 1050, 1260, 1470, 1730];
+        int[] positions = [100, 290, 480, 670, 860, 1050, 1270, 1490, 1730];
         foreach (int x0 in positions)
         for (int y = 84; y < 172; y++)
         for (int x = x0; x < x0 + 3; x++)

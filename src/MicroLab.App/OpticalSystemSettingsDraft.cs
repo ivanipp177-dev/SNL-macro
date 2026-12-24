@@ -12,8 +12,8 @@ public sealed partial class OpticalSystemSettingsDraft : ObservableObject
         IEnumerable<double> frontLensMagnifications, double selectedFrontLensMagnification)
     {
         foreach (CameraInfo camera in cameras) Cameras.Add(camera);
-        foreach (double magnification in stereoMagnifications) StereoMagnifications.Add(new MagnificationOption(magnification));
-        foreach (double magnification in frontLensMagnifications) FrontLensMagnifications.Add(new MagnificationOption(magnification));
+        foreach (double magnification in stereoMagnifications.Order()) StereoMagnifications.Add(new MagnificationOption(magnification));
+        foreach (double magnification in frontLensMagnifications.Order()) FrontLensMagnifications.Add(new MagnificationOption(magnification));
         _selectedCamera = selectedCamera is null
             ? null
             : Cameras.FirstOrDefault(camera => SameCamera(camera, selectedCamera));

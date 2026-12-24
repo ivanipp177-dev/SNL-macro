@@ -184,6 +184,12 @@ public partial class MainWindow : Window
             RunFileAction(() => _vm.ApplyEdfSettings(dialog.Settings));
     }
 
+    private void DiagnosticsSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.IsAdmin) return;
+        new DiagnosticsSettingsWindow(_vm) { Owner = this }.ShowDialog();
+    }
+
     private void MeasurementSettings_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new MeasurementSettingsWindow(_vm.CreateMeasurementSettingsDraft()) { Owner = this };

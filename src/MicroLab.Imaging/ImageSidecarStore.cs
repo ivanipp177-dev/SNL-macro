@@ -80,6 +80,8 @@ public static class ImageSidecarStore
             ObjectiveMagnification = metadata.ObjectiveMagnification,
             MicrometersPerPixelX = metadata.MicrometersPerPixelX,
             MicrometersPerPixelY = metadata.MicrometersPerPixelY,
+            CalibrationScaleIsAuthoritative = metadata.CalibrationScaleIsAuthoritative,
+            ProcessingDescription = metadata.ProcessingDescription,
             CalibrationKey = metadata.CalibrationKey,
             CalibrationReferenceKey = metadata.CalibrationReferenceKey,
             Camera = metadata.Camera,
@@ -115,6 +117,8 @@ public static class ImageSidecarStore
             ObjectiveMagnification = payload.ObjectiveMagnification,
             MicrometersPerPixelX = payload.MicrometersPerPixelX,
             MicrometersPerPixelY = payload.MicrometersPerPixelY,
+            CalibrationScaleIsAuthoritative = payload.CalibrationScaleIsAuthoritative,
+            ProcessingDescription = payload.ProcessingDescription,
             CalibrationKey = payload.CalibrationKey,
             CalibrationReferenceKey = payload.CalibrationReferenceKey,
             Camera = payload.Camera,
@@ -147,6 +151,8 @@ public static class ImageSidecarStore
         public double ObjectiveMagnification { get; set; }
         public double? MicrometersPerPixelX { get; set; }
         public double? MicrometersPerPixelY { get; set; }
+        public bool CalibrationScaleIsAuthoritative { get; set; }
+        public string? ProcessingDescription { get; set; }
         public CalibrationKey? CalibrationKey { get; set; }
         public CalibrationKey? CalibrationReferenceKey { get; set; }
         public CameraSettingsSnapshot? Camera { get; set; }

@@ -33,6 +33,8 @@ public sealed class ImageSidecarStoreTests
             ObjectiveMagnification = 10,
             MicrometersPerPixelX = 0.125,
             MicrometersPerPixelY = 0.125,
+            CalibrationScaleIsAuthoritative = true,
+            ProcessingDescription = "HDR merge; X=0.5; K=0.35; exposures=5/20 ms.",
             CalibrationKey = new CalibrationKey("device-7", 10, 1000, 500),
             CalibrationReferenceKey = new CalibrationKey("device-7", 5, 1920, 1080, 1.0, 0.50),
             Camera = new CameraSettingsSnapshot("sim", "device-7", "Test camera", 1920, 1080,
@@ -57,6 +59,8 @@ public sealed class ImageSidecarStoreTests
             Assert.Equal(10, restored.ObjectiveMagnification);
             Assert.Equal(0.125, restored.MicrometersPerPixelX);
             Assert.Equal(0.125, restored.MicrometersPerPixelY);
+            Assert.True(restored.CalibrationScaleIsAuthoritative);
+            Assert.Equal("HDR merge; X=0.5; K=0.35; exposures=5/20 ms.", restored.ProcessingDescription);
             Assert.Equal(new CalibrationKey("device-7", 10, 1000, 500), restored.CalibrationKey);
             Assert.Equal(new CalibrationKey("device-7", 5, 1920, 1080, 1.0, 0.50), restored.CalibrationReferenceKey);
             Assert.Equal(3, restored.SchemaVersion);

@@ -44,6 +44,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string _preferencesOwnerId;
     private string? _environmentOwnerName;
     private readonly ILogger<MainViewModel>? _logger;
+    private IReadOnlyList<CalibrationRecordModel> _calibrationRecords = Array.Empty<CalibrationRecordModel>();
     private WorkspaceTab? _trackedViewportTab;
     private WorkspaceTab? _resultsTab;
     private bool _syncing;
@@ -63,8 +64,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _preferencesOwnerId = identity.Id;
         _logger = logger;
         _preferences = AppPreferences.Load(identity.Id, importLegacySettings: identity.Role == AccessRole.Admin);
+        _duplicateLinearDimensionsInPixels = _preferences.DuplicateLinearDimensionsInPixels;
         LoadRecentFiles();
-        _calibrationService.ReplaceRecords(CalibrationStore.Load());
+        _calibrationRecords = CalibrationStore.Load();
+        _calibrationService.ReplaceRecords(_calibrationRecords);
         foreach (double magnification in _preferences.FrontLensMagnifications)
             FrontLensMagnifications.Add(magnification);
         _currentObjectiveMagnification = _preferences.CurrentObjectiveMagnification;
@@ -231,6 +234,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public Rect MiniViewportRect => SelectedWorkspaceTab?.ViewportRect ?? new Rect(0, 0, 1, 1);
     public double CurrentMicrometersPerPixel => ToUniformScale(GetCurrentCalibrationLookup().Scale);
     [ObservableProperty] private bool _diagnosticsPanelVisible;
+    [ObservableProperty] private bool _duplicateLinearDimensionsInPixels = true;
     [ObservableProperty] private bool _showCalibrationDiagnostics = true;
     [ObservableProperty] private bool _showCameraDiagnostics = true;
 
@@ -259,7 +263,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             CalibrationLookup lookup = GetCurrentCalibrationLookup();
             if (lookup.Key is not { } activeKey) return "Активный ключ не определён.";
-            CalibrationRecord[] candidates = CalibrationStore.Load()
+            CalibrationRecord[] candidates = _calibrationRecords
                 .Where(record => record.Key.CameraId == activeKey.CameraId &&
                     record.Key.Width == activeKey.Width && record.Key.Height == activeKey.Height &&
                     record.Key.CMountMagnification == activeKey.CMountMagnification)

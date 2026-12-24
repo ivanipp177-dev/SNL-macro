@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.project_name }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project_name: App/core
+            project: tests/MicroLab.Tests/MicroLab.Tests.csproj
+          - project_name: Calibration
+            project: tests/MicroLab.Calibration.Tests/MicroLab.Calibration.Tests.csproj
+          - project_name: Imaging
+            project: tests/MicroLab.Imaging.Tests/MicroLab.Imaging.Tests.csproj
+          - project_name: Measurement
+            project: tests/MicroLab.Measurement.Tests/MicroLab.Measurement.Tests.csproj
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore ${{ matrix.project }}
+
+      - name: Test
+        run: dotnet test ${{ matrix.project }} --configuration Release --no-restore --logger "console;verbosity=normal"

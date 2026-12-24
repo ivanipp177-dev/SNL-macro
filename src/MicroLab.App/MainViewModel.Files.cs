@@ -140,7 +140,11 @@ public sealed partial class MainViewModel
             if (metadata.ImageWidth <= 0) metadata.ImageWidth = image.PixelWidth;
             if (metadata.ImageHeight <= 0) metadata.ImageHeight = image.PixelHeight;
         }
-        var tab = new SnapshotTab(fullPath, image, metadata);
+        var tab = new SnapshotTab(fullPath, image, metadata)
+        {
+            ProcessingSummary = metadata?.ProcessingDescription,
+            ShowProcessingDetails = !string.IsNullOrWhiteSpace(metadata?.ProcessingDescription),
+        };
         tab.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SnapshotTab.ZoomFactor) && ReferenceEquals(SelectedWorkspaceTab, tab))
@@ -331,7 +335,7 @@ public sealed partial class MainViewModel
         double micrometersPerPixel = ToUniformScale(lookup.Scale);
         return MeasurementOverlayRenderer.Compose(image, tab, micrometersPerPixel,
             MeasurementLineColor, MeasurementSignificantDigits, ScaleBarLengthMicrometers,
-            labelFontSize, annotationScale);
+            labelFontSize, annotationScale, DuplicateLinearDimensionsInPixels);
     }
 
     private ImageDocumentMetadata CreateImageDocumentMetadata(
@@ -375,6 +379,7 @@ public sealed partial class MainViewModel
             MicrometersPerPixelX = lookup.Scale?.MicrometersPerPixelX,
             MicrometersPerPixelY = lookup.Scale?.MicrometersPerPixelY,
             CalibrationScaleIsAuthoritative = savedMetadata?.CalibrationScaleIsAuthoritative ?? false,
+            ProcessingDescription = savedMetadata?.ProcessingDescription,
             CalibrationKey = lookup.Key ?? (savedMetadata?.CalibrationScaleIsAuthoritative == true
                 ? savedMetadata.CalibrationKey : null),
             CalibrationReferenceKey = savedMetadata?.CalibrationReferenceKey,

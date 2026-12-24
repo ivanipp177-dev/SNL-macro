@@ -81,6 +81,7 @@
                                 ScaleBarSelected="{Binding ScaleBarSelected, Mode=TwoWay}"
                                 ScaleBarPosition="{Binding ScaleBarPosition, Mode=TwoWay}"
                                 SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                ShowPixelLength="{Binding DataContext.DuplicateLinearDimensionsInPixels, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                 MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                 ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                 WhiteBalanceRoiVisible="{Binding DataContext.WhiteBalanceChecked, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
@@ -211,6 +212,7 @@
                                    ScaleBarSelected="{Binding ScaleBarSelected, Mode=TwoWay}"
                                    ScaleBarPosition="{Binding ScaleBarPosition, Mode=TwoWay}"
                                    SignificantDigits="{Binding DataContext.MeasurementSignificantDigits, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                   ShowPixelLength="{Binding DataContext.DuplicateLinearDimensionsInPixels, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                    MeasurementLineColor="{Binding DataContext.MeasurementLineColor, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                    ScaleBarLengthMicrometers="{Binding DataContext.ScaleBarLengthMicrometers, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                                    Background="#17191C"/>
@@ -318,18 +320,8 @@
                           Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"/>
                 <MenuItem Header="Измерения..." Click="MeasurementSettings_Click"/>
             </MenuItem>
-            <MenuItem Header="Диагностика" Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}">
-                <MenuItem Header="Панель диагностики" IsCheckable="True"
-                          IsChecked="{Binding DiagnosticsPanelVisible, Mode=TwoWay}"/>
-                <Separator/>
-                <MenuItem Header="Параметры калибровки" IsCheckable="True"
-                          IsChecked="{Binding ShowCalibrationDiagnostics, Mode=TwoWay}"/>
-                <MenuItem Header="Камера и кадр" IsCheckable="True"
-                          IsChecked="{Binding ShowCameraDiagnostics, Mode=TwoWay}"/>
-                <MenuItem Header="Тестовый оверлей камеры" IsCheckable="True"
-                          IsChecked="{Binding CameraTestOverlayVisible, Mode=TwoWay}"
-                          ToolTip="Показывает текущую информацию о камере поверх изображения."/>
-            </MenuItem>
+            <MenuItem Header="Диагностика" Click="DiagnosticsSettings_Click"
+                      Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"/>
             <MenuItem Header="Помощь">
                 <MenuItem Header="О программе..." Click="About_Click"/>
             </MenuItem>

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 
 namespace MicroLab.Session;
@@ -260,27 +261,73 @@ public sealed class SessionWorkspace
     private List<SessionEvent> ReadEventsUnlocked()
     {
         if (!File.Exists(_eventsPath)) return [];
-        byte[] utf8 = File.ReadAllBytes(_eventsPath);
-        int offset = utf8.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0;
-        var reader = new Utf8JsonReader(utf8.AsSpan(offset), isFinalBlock: true,
-            state: new JsonReaderState(new JsonReaderOptions { AllowMultipleValues = true }));
+        string json = File.ReadAllText(_eventsPath, Encoding.UTF8);
+        if (json.Length > 0 && json[0] == '\uFEFF') json = json[1..];
+
         var result = new List<SessionEvent>();
-        try
+        int recordStart = -1;
+        int depth = 0;
+        bool inString = false;
+        bool escaped = false;
+        for (int i = 0; i < json.Length; i++)
         {
-            while (reader.Read())
+            char current = json[i];
+            if (depth == 0)
             {
-                if (reader.TokenType != JsonTokenType.StartObject) continue;
-                using JsonDocument document = JsonDocument.ParseValue(ref reader);
-                SessionEvent? entry = document.RootElement.Deserialize<SessionEvent>();
-                if (entry is not null) result.Add(entry);
+                if (current != '{') continue;
+                recordStart = i;
+                depth = 1;
+                inString = false;
+                escaped = false;
+                continue;
+            }
+
+            // SessionEvent is a flat object. If a malformed multi-line record never closed,
+            // a new object at the start of a line is a safe recovery point for the next event.
+            if (current == '{' && IsFirstNonWhitespaceOnLine(json, i))
+            {
+                recordStart = i;
+                depth = 1;
+                inString = false;
+                escaped = false;
+                continue;
+            }
+
+            if (inString)
+            {
+                if (escaped) escaped = false;
+                else if (current == '\\') escaped = true;
+                else if (current == '\"') inString = false;
+                continue;
+            }
+
+            if (current == '\"') inString = true;
+            else if (current == '{') depth++;
+            else if (current == '}' && --depth == 0)
+            {
+                string recordJson = json[recordStart..(i + 1)];
+                try
+                {
+                    SessionEvent? entry = JsonSerializer.Deserialize<SessionEvent>(recordJson);
+                    if (entry is not null) result.Add(entry);
+                }
+                catch (JsonException)
+                {
+                    // Skip only this bad object; continue scanning subsequent records.
+                }
+                recordStart = -1;
             }
         }
-        catch (JsonException)
-        {
-            // Keep all complete records before a truncated/corrupted tail. This also reads
-            // legacy indented JSON objects concatenated with whitespace as separate records.
-        }
         return result;
+    }
+
+    private static bool IsFirstNonWhitespaceOnLine(string text, int index)
+    {
+        int lineStart = text.LastIndexOf('\n', Math.Max(0, index - 1));
+        lineStart = lineStart < 0 ? 0 : lineStart + 1;
+        for (int i = lineStart; i < index; i++)
+            if (!char.IsWhiteSpace(text[i])) return false;
+        return true;
     }
 
     public void End()

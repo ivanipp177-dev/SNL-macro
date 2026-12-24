@@ -67,6 +67,13 @@ public sealed partial class MainViewModel
     private void OnMeasurementResultsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
         RefreshMeasurementResultRows();
 
+    partial void OnDuplicateLinearDimensionsInPixelsChanged(bool value)
+    {
+        _preferences.DuplicateLinearDimensionsInPixels = value;
+        _preferences.Save();
+        RefreshMeasurementResultRows();
+    }
+
     private void RefreshMeasurementResultRows()
     {
         MeasurementResultRows.Clear();
@@ -86,7 +93,7 @@ public sealed partial class MainViewModel
             MeasurementResultRow? row = figure switch
             {
                 LineMeasurement line => new($"Линия {index}",
-                    FormatLength(line.DistanceMicrometers),
+                    FormatLineMeasurement(line),
                     $"Наклон: {FormatAngle(GetLineAngleRadians(line))}°"),
                 CircleMeasurement circle => new($"Окружность {index}",
                     $"R = {FormatLength(circle.RadiusMicrometers)}",
@@ -125,6 +132,16 @@ public sealed partial class MainViewModel
             dy *= size.Height;
         }
         return Math.Atan2(dy, dx);
+    }
+
+    private string FormatLineMeasurement(LineMeasurement line)
+    {
+        string micrometers = FormatLength(line.DistanceMicrometers);
+        if (!DuplicateLinearDimensionsInPixels || GetMeasurementImageSize() is not { } size) return micrometers;
+        double dx = (line.EndX - line.StartX) * size.Width;
+        double dy = (line.EndY - line.StartY) * size.Height;
+        double pixels = Math.Sqrt(dx * dx + dy * dy);
+        return $"{micrometers} ({pixels.ToString("0.##", CultureInfo.CurrentCulture)} px)";
     }
 
     private string FormatContourPerimeter(FreeContourMeasurement contour)

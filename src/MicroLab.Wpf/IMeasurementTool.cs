@@ -28,4 +28,5 @@ public sealed record MeasurementToolContext(
     Size ViewSize,
     double PixelsPerDip,
     Func<double, string> FormatMeasurement,
-    Action<DrawingContext, string, Point> DrawLabel);
+    Action<DrawingContext, string, Point> DrawLabel,
+    bool ShowPixelLength = true);

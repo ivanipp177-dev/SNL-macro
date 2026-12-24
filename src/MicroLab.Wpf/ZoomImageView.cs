@@ -62,6 +62,9 @@ public sealed class ZoomImageView : Border
     public static readonly DependencyProperty SignificantDigitsProperty = DependencyProperty.Register(
         nameof(SignificantDigits), typeof(int), typeof(ZoomImageView),
         new PropertyMetadata(2, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
+    public static readonly DependencyProperty ShowPixelLengthProperty = DependencyProperty.Register(
+        nameof(ShowPixelLength), typeof(bool), typeof(ZoomImageView),
+        new PropertyMetadata(true, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
     public static readonly DependencyProperty MeasurementLineColorProperty = DependencyProperty.Register(
         nameof(MeasurementLineColor), typeof(Color), typeof(ZoomImageView),
         new PropertyMetadata(Color.FromRgb(255, 255, 0), (d, e) => ((ZoomImageView)d).InvalidateVisual()));
@@ -248,6 +251,12 @@ public sealed class ZoomImageView : Border
         set => SetValue(SignificantDigitsProperty, value);
     }
 
+    public bool ShowPixelLength
+    {
+        get => (bool)GetValue(ShowPixelLengthProperty);
+        set => SetValue(ShowPixelLengthProperty, value);
+    }
+
     public Color MeasurementLineColor
     {
         get => (Color)GetValue(MeasurementLineColorProperty);
@@ -298,7 +307,8 @@ public sealed class ZoomImageView : Border
         RenderSize,
         VisualTreeHelper.GetDpi(this).PixelsPerDip,
         FormatSignificantDigits,
-        DrawMeasurementLabel);
+        DrawMeasurementLabel,
+        ShowPixelLength);
 
     private void ReplaceMeasurement(IMeasurementFigure updated)
     {

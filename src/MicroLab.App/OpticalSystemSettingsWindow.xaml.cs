@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -32,31 +33,73 @@ public partial class OpticalSystemSettingsWindow : Window
 
     private void AddStereoMagnification_Click(object sender, RoutedEventArgs e)
     {
-        int value = 1;
-        while (Settings.StereoMagnifications.Any(item => Math.Abs(item.Value - value) < 1e-9)) value++;
+        if (!TryParsePositiveValue(StereoMagnificationInput, "увеличение зума", out double value)) return;
+        if (value > 1000)
+        {
+            ShowInputError("Увеличение зума должно быть не больше 1000×.");
+            return;
+        }
+        if (Settings.StereoMagnifications.Any(item => Math.Abs(item.Value - value) < 1e-9))
+        {
+            ShowInputError("Такое увеличение зума уже есть в списке.");
+            return;
+        }
+
         var option = new MagnificationOption(value);
-        Settings.StereoMagnifications.Add(option);
+        InsertSorted(Settings.StereoMagnifications, option);
         StereoMagnificationsGrid.SelectedItem = option;
         StereoMagnificationsGrid.ScrollIntoView(option);
-        StereoMagnificationsGrid.BeginEdit();
+        StereoMagnificationInput.Clear();
+        StereoMagnificationInput.Focus();
     }
 
     private void RemoveStereoMagnification_Click(object sender, RoutedEventArgs e)
     {
+        StereoMagnificationsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        StereoMagnificationsGrid.CommitEdit(DataGridEditingUnit.Row, true);
         if (StereoMagnificationsGrid.SelectedItem is MagnificationOption option)
             Settings.StereoMagnifications.Remove(option);
     }
 
     private void AddFrontLens_Click(object sender, RoutedEventArgs e)
     {
-        double value = 1.5;
-        while (Settings.FrontLensMagnifications.Any(item => Math.Abs(item.Value - value) < 1e-9)) value += 0.25;
+        if (!TryParsePositiveValue(FrontLensInput, "увеличение фронтальной линзы", out double value)) return;
+        if (Settings.FrontLensMagnifications.Any(item => Math.Abs(item.Value - value) < 1e-9))
+        {
+            ShowInputError("Такое увеличение фронтальной линзы уже есть в списке.");
+            return;
+        }
+
         var option = new MagnificationOption(value);
-        Settings.FrontLensMagnifications.Add(option);
+        InsertSorted(Settings.FrontLensMagnifications, option);
         FrontLensMagnificationsGrid.SelectedItem = option;
         FrontLensMagnificationsGrid.ScrollIntoView(option);
-        FrontLensMagnificationsGrid.BeginEdit();
+        FrontLensInput.Clear();
+        FrontLensInput.Focus();
     }
+
+    private static void InsertSorted(System.Collections.ObjectModel.ObservableCollection<MagnificationOption> items,
+        MagnificationOption option)
+    {
+        int index = 0;
+        while (index < items.Count && items[index].Value < option.Value) index++;
+        items.Insert(index, option);
+    }
+
+    private bool TryParsePositiveValue(TextBox input, string label, out double value)
+    {
+        string text = input.Text.Trim();
+        bool parsed = double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value) ||
+            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        if (parsed && double.IsFinite(value) && value > 0) return true;
+        ShowInputError($"Введите корректное положительное значение: {label}.");
+        input.Focus();
+        input.SelectAll();
+        return false;
+    }
+
+    private void ShowInputError(string message) =>
+        MessageBox.Show(this, message, "Некорректное значение", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private void RemoveFrontLens_Click(object sender, RoutedEventArgs e)
     {
@@ -94,8 +137,8 @@ public partial class OpticalSystemSettingsWindow : Window
             if (Settings.StereoMagnifications.Count == 0)
                 return "Добавьте хотя бы одно значение увеличения зума.";
             if (Settings.StereoMagnifications.Any(item => !double.IsFinite(item.Value) || item.Value <= 0 ||
-                item.Value > int.MaxValue || Math.Abs(item.Value - Math.Round(item.Value)) > 1e-9))
-                return "Значения увеличения зума должны быть положительными целыми числами.";
+                item.Value > 1000))
+                return "Значения увеличения зума должны быть положительными и не больше 1000×.";
             if (Settings.StereoMagnifications.Select(item => item.Value).Distinct().Count() != Settings.StereoMagnifications.Count)
                 return "Значения увеличения зума должны быть уникальны.";
             if (Settings.FrontLensMagnifications.Count == 0)

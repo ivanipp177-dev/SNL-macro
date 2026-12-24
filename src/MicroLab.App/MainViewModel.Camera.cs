@@ -141,7 +141,7 @@ public sealed partial class MainViewModel
         _preferences.Save();
 
         // The user confirmed all legacy camera-path IDs belong to this single physical ToupTek camera.
-        List<CalibrationRecordModel> migrated = CalibrationStore.Load()
+        List<CalibrationRecordModel> migrated = _calibrationRecords
             .Select(record => new CalibrationRecordModel(
                 new CalibrationKey(entry.SerialNumber, record.Key.ObjectiveMagnification,
                     record.Key.Width, record.Key.Height, record.Key.FrontLensMagnification,
@@ -151,7 +151,8 @@ public sealed partial class MainViewModel
             .Select(group => group.OrderByDescending(record => record.CalibratedAt).First())
             .ToList();
         CalibrationStore.Save(migrated);
-        _calibrationService.ReplaceRecords(migrated);
+        _calibrationRecords = migrated.ToArray();
+        _calibrationService.ReplaceRecords(_calibrationRecords);
         NotifyCalibrationState();
         return $"Камера зарегистрирована.\nМодель: {entry.Model}\nS/N: {entry.SerialNumber}\nСтарые калибровки привязаны к S/N.";
     }
@@ -529,8 +530,10 @@ public sealed partial class MainViewModel
             fusionTimer.Stop();
             fusionDurationMs = fusionTimer.Elapsed.TotalMilliseconds;
             HdrCapturedFrame source = captured[exposures.Length / 2];
+            string exposureLabel = string.Join(" / ", exposures.Select(value =>
+                $"{(value / 1000.0).ToString("0.###", CultureInfo.CurrentCulture)} мс"));
             CalibrationLookup calibration = FindCalibrationLookup(result.Width, result.Height,
-CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
+                CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
             string path = Path.GetFullPath(Path.Combine(ActiveCaptureDirectory(),
                 $"HDR_Result_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png"));
             var metadata = new ImageDocumentMetadata
@@ -541,13 +544,15 @@ CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
                 MicrometersPerPixelX = calibration.Scale?.MicrometersPerPixelX,
                 MicrometersPerPixelY = calibration.Scale?.MicrometersPerPixelY,
                 CalibrationScaleIsAuthoritative = true,
+                ProcessingDescription = $"HDR highlight merge: (Ia + {hdrX.ToString("0.00", CultureInfo.InvariantCulture)}×Ib)×K; " +
+                    $"X={hdrX.ToString("0.00", CultureInfo.InvariantCulture)}; K={hdrK.ToString("0.00", CultureInfo.InvariantCulture)}; " +
+                    $"minimum K in highlights={hdrMinK.ToString("0.00", CultureInfo.InvariantCulture)}; " +
+                    $"exposures (short/base)={exposureLabel}; fixed gain={fixedGain}%.",
                 CalibrationKey = calibration.Key,
                 Camera = new CameraSettingsSnapshot(SelectedCamera?.Provider, camera.Info.Id, camera.Info.Name,
                     source.Width, source.Height, source.Format, source.Timestamp, false,
                     baseExposureUs / 1000.0, fixedGain),
             };
-            string exposureLabel = string.Join(" / ", exposures.Select(value =>
-                $"{(value / 1000.0).ToString("0.###", CultureInfo.CurrentCulture)} мс"));
             string frameTimesLabel = string.Join(" / ", frameCaptureDurationsMs.Select(value =>
                 value.ToString("0", CultureInfo.CurrentCulture) + " мс"));
             string captureTiming = $"Захват пары: {pairCaptureDurationMs.ToString("0", CultureInfo.CurrentCulture)} мс " +
@@ -919,6 +924,11 @@ CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
         CalibrationKey? outputCalibrationKey = _edfCaptureCalibrationKey is { } sourceKey
             ? sourceKey with { Width = result.Width, Height = result.Height }
             : null;
+        string processingDescription =
+            $"EDF focus stack; method={result.MethodName}; captured={result.FrameCount}; used={result.FramesUsed}; " +
+            $"input={source.Width}×{source.Height}; output={result.Width}×{result.Height}; " +
+            $"zoom={(_edfZoomMagnification > 0 ? _edfZoomMagnification : source.ZoomMagnification).ToString("G", CultureInfo.InvariantCulture)}×; " +
+            $"front lens={source.FrontLensMagnification.ToString("G", CultureInfo.InvariantCulture)}×.";
         var metadata = new ImageDocumentMetadata
         {
             ImageWidth = result.Width,
@@ -927,6 +937,7 @@ CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
             MicrometersPerPixelX = _edfCaptureCalibrationScale?.MicrometersPerPixelX,
             MicrometersPerPixelY = _edfCaptureCalibrationScale?.MicrometersPerPixelY,
             CalibrationScaleIsAuthoritative = true,
+            ProcessingDescription = processingDescription,
             CalibrationKey = outputCalibrationKey,
             Camera = new CameraSettingsSnapshot(null, _edfCaptureCameraId, _edfCaptureCameraName,
                 source.Width, source.Height, source.Format, source.Timestamp, null, null, null),
@@ -942,11 +953,10 @@ CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
             : "Калибровка исходного разрешения не задана; автоматический пересчёт по выходному размеру отключён.";
         var tab = new SnapshotTab(path, bitmap, metadata)
         {
-            ProcessingSummary = _preferences.EdfShowDebugInfo
-                ? $"EDF: {result.MethodName}; снято {result.FrameCount}, использовано {result.FramesUsed}; " +
-                  $"исходные кадры {source.Width}×{source.Height}, итог {result.Width}×{result.Height}. {scaleLabel} " +
-                  "Замеры относятся к одному прогону; длительности вложенных стадий/действий пересекаются и не суммируются."
-                : null,
+            ProcessingSummary = $"{processingDescription} {scaleLabel}" +
+                (_preferences.EdfShowDebugInfo
+                    ? " Замеры относятся к одному прогону; длительности вложенных стадий/действий пересекаются и не суммируются."
+                    : ""),
             ProcessingStageTimings = _preferences.EdfShowDebugInfo ? result.StageTimings : [],
             ShowProcessingDetails = _preferences.EdfShowDebugInfo,
         };

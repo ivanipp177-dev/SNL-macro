@@ -36,6 +36,8 @@ public sealed class CameraView : Border
         nameof(ScaleBarSelected), typeof(bool), typeof(CameraView));
     public static readonly DependencyProperty ScaleBarPositionProperty = DependencyProperty.Register(
         nameof(ScaleBarPosition), typeof(Point?), typeof(CameraView));
+    public static readonly DependencyProperty ShowPixelLengthProperty = DependencyProperty.Register(
+        nameof(ShowPixelLength), typeof(bool), typeof(CameraView), new PropertyMetadata(true));
     public static readonly DependencyProperty SignificantDigitsProperty = DependencyProperty.Register(
         nameof(SignificantDigits), typeof(int), typeof(CameraView), new PropertyMetadata(2));
     public static readonly DependencyProperty MeasurementLineColorProperty = DependencyProperty.Register(
@@ -128,6 +130,8 @@ public sealed class CameraView : Border
             new Binding(nameof(ScaleBarSelected)) { Source = this, Mode = BindingMode.TwoWay });
         _zoomImage.SetBinding(ZoomImageView.ScaleBarPositionProperty,
             new Binding(nameof(ScaleBarPosition)) { Source = this, Mode = BindingMode.TwoWay });
+        _zoomImage.SetBinding(ZoomImageView.ShowPixelLengthProperty,
+            new Binding(nameof(ShowPixelLength)) { Source = this });
         _zoomImage.SetBinding(ZoomImageView.SignificantDigitsProperty,
             new Binding(nameof(SignificantDigits)) { Source = this });
         _zoomImage.SetBinding(ZoomImageView.MeasurementLineColorProperty,
@@ -196,6 +200,12 @@ public sealed class CameraView : Border
     {
         get => (Point?)GetValue(ScaleBarPositionProperty);
         set => SetValue(ScaleBarPositionProperty, value);
+    }
+
+    public bool ShowPixelLength
+    {
+        get => (bool)GetValue(ShowPixelLengthProperty);
+        set => SetValue(ShowPixelLengthProperty, value);
     }
 
     public int SignificantDigits

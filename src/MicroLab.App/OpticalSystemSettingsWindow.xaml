@@ -70,6 +70,8 @@
                             </DataGrid.Columns>
                         </DataGrid>
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBox x:Name="StereoMagnificationInput" Width="90" Margin="0,0,8,0" Padding="5,3"
+                                     VerticalContentAlignment="Center" ToolTip="Введите новое положительное увеличение зума, например 0,8 или 1,5"/>
                             <Button Content="Добавить" Click="AddStereoMagnification_Click" Padding="9,4" Margin="0,0,8,0"/>
                             <Button Content="Удалить" Click="RemoveStereoMagnification_Click" Padding="9,4"/>
                         </StackPanel>
@@ -101,6 +103,8 @@
                             </DataGrid.Columns>
                         </DataGrid>
                         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBox x:Name="FrontLensInput" Width="90" Margin="0,0,8,0" Padding="5,3"
+                                     VerticalContentAlignment="Center" ToolTip="Введите новое положительное увеличение фронтальной линзы, например 0,75"/>
                             <Button Content="Добавить" Click="AddFrontLens_Click" Padding="9,4" Margin="0,0,8,0"/>
                             <Button Content="Удалить" Click="RemoveFrontLens_Click" Padding="9,4"/>
                         </StackPanel>

@@ -17,7 +17,7 @@ internal static class MeasurementOverlayRenderer
 {
     public static BitmapSource Compose(BitmapSource image, WorkspaceTab tab, double micrometersPerPixel,
         Color lineColor, int significantDigits, double scaleBarLengthMicrometers, double labelFontSize = 13,
-        double annotationScale = 1)
+        double annotationScale = 1, bool duplicateLinearDimensionsInPixels = true)
     {
         double sizeScale = double.IsFinite(annotationScale) && annotationScale > 0
             ? Math.Clamp(annotationScale, 0.25, 20.0)
@@ -35,7 +35,11 @@ internal static class MeasurementOverlayRenderer
                 Point end = new(line.EndX * width, line.EndY * height);
                 context.DrawLine(new Pen(new SolidColorBrush(lineColor), 2.2 * sizeScale), start, end);
                 Point middle = new((start.X + end.X) / 2 + 9 * sizeScale, (start.Y + end.Y) / 2 - 10 * sizeScale);
-                DrawLabel(context, MeasurementUnitFormatter.Length(line.DistanceMicrometers, significantDigits), middle, width, height, labelFontSize, sizeScale);
+                double pixelLength = (end - start).Length;
+                string lineLabel = MeasurementUnitFormatter.Length(line.DistanceMicrometers, significantDigits);
+                if (duplicateLinearDimensionsInPixels)
+                    lineLabel += $" ({pixelLength.ToString("0.##", CultureInfo.CurrentCulture)} px)";
+                DrawLabel(context, lineLabel, middle, width, height, labelFontSize, sizeScale);
             }
 
             foreach (var circle in tab.Measurements.OfType<DomainCircleMeasurement>())

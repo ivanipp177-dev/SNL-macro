@@ -75,6 +75,29 @@ public sealed class SessionMethodTests
     }
 
     [Fact]
+    public void SessionJournalAppendAfterCrashTruncatedRecordStartsOnNewLine()
+    {
+        string parent = Helpers.TempDir();
+        var created = SessionWorkspace.Create(parent, "Sample", "Operator");
+        string path = Path.Combine(created.Record.Folder, "events.jsonl");
+        var before = new SessionEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, "note", "before crash");
+        File.WriteAllText(path,
+            JsonSerializer.Serialize(before) + Environment.NewLine +
+            """{"Id":"00000000-0000-0000-0000-000000000001","Message":"cut off""");
+
+        var reopened = SessionWorkspace.Open(created.Record.Folder);
+        reopened.AppendEvent("note", "after crash");
+
+        IReadOnlyList<SessionEvent> events = reopened.ReadEvents();
+        Assert.Contains(events, item => item.Message == "before crash");
+        Assert.Contains(events, item => item.Message == "Сеанс продолжен.");
+        Assert.Contains(events, item => item.Message == "after crash");
+        string[] lines = File.ReadAllLines(path);
+        Assert.EndsWith("\"cut off", lines[1], StringComparison.Ordinal);
+        Assert.All(lines.Skip(2), line => JsonDocument.Parse(line).Dispose());
+    }
+
+    [Fact]
     public void NewSessionJournalIsCompactUtf8WithoutBom()
     {
         string parent = Helpers.TempDir();

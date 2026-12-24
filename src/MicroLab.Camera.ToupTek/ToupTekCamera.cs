@@ -79,19 +79,30 @@ public sealed class ToupTekCamera : ICamera, ICameraImageControls, ICameraOrient
         // отдельный поток для колбэков, чтобы обработка кадра не тормозила приём
         _cam.put_Option(Toupcam.eOPTION.OPTION_CALLBACK_THREAD, 1);
         _cam.put_AutoExpoEnable(true);
+        // Read once on open: the serial number does not change while the device is open.
+        SerialNumber = TryGetSerialNumber(_cam);
     }
 
     public CameraInfo Info { get; }
     public string Model => Info.Model ?? Info.Name;
-    public string SerialNumber => ReadSerialNumber(_cam);
+    /// <summary>Cached serial number, or null when the SDK cannot report it.</summary>
+    public string? SerialNumber { get; }
     public Resolution? CurrentResolution { get; private set; }
 
-    private static string ReadSerialNumber(Toupcam camera)
+    private static string? TryGetSerialNumber(Toupcam camera) =>
+        CameraSerialNumber.TryRead(() => ReadSerialNumberFromSdk(camera));
+
+    private static string? ReadSerialNumberFromSdk(Toupcam camera)
     {
-        // В .NET-обёртке ToupCam get_SerialNumber экспортирован как свойство SerialNumber.
-        string? serial = camera.GetType().GetProperty("SerialNumber")?.GetValue(camera)?.ToString()?.Trim();
-        if (!string.IsNullOrWhiteSpace(serial)) return serial;
-        throw new InvalidOperationException("ToupCam SDK не вернул серийный номер камеры.");
+        // Wrapper versions differ: newer ones expose a SerialNumber property,
+        // older ones expose bool get_SerialNumber(out string). Reflection keeps both compiling.
+        Type type = camera.GetType();
+        if (type.GetProperty("SerialNumber")?.GetValue(camera) is { } value)
+            return value.ToString();
+        var method = type.GetMethod("get_SerialNumber", [typeof(string).MakeByRefType()]);
+        if (method is null) return null;
+        object?[] args = [null];
+        return method.Invoke(camera, args) is true ? args[0] as string : null;
     }
     public bool IsRunning => _running;
     public FrameLease? AcquireLatestFrame()

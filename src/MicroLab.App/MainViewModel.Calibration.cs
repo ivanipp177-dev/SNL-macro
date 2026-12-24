@@ -57,19 +57,19 @@ public sealed partial class MainViewModel
         {
             if (snapshot.Metadata?.CalibrationKey?.CameraId is { } savedCameraId) return savedCameraId;
             if (snapshot.Metadata?.CalibrationReferenceKey?.CameraId is { } referenceCameraId) return referenceCameraId;
-            if (_session.Camera is ICameraIdentity activeIdentity) return activeIdentity.SerialNumber;
+            if (CameraSerialNumber.TryGetSerialNumber(_session.Camera) is { } activeSerial) return activeSerial;
             return snapshot.Metadata?.Camera?.DeviceId ?? _session.Camera?.Info.Id ?? SelectedCamera?.Id;
         }
-        return _session.Camera is ICameraIdentity identity
-            ? identity.SerialNumber
-            : _session.Camera?.Info.Id ?? SelectedCamera?.Id;
+        return _session.Camera is { } camera
+            ? CameraSerialNumber.CalibrationCameraId(camera)
+            : SelectedCamera?.Id;
     }
 
     public IReadOnlyList<Resolution> GetCalibrationSupportedResolutions()
     {
         string? cameraId = GetCalibrationCameraId();
         CameraInfo? info = _session.Camera?.Info is { } active &&
-            (active.Id == cameraId || _session.Camera is ICameraIdentity identity && identity.SerialNumber == cameraId)
+            (active.Id == cameraId || cameraId is not null && CameraSerialNumber.TryGetSerialNumber(_session.Camera) == cameraId)
             ? active
             : Cameras.FirstOrDefault(camera => camera.Id == cameraId);
         if (info is not null) return info.Resolutions;

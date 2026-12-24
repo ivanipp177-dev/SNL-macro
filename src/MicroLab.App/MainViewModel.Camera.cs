@@ -130,10 +130,13 @@ public sealed partial class MainViewModel
         if (camera is not ICameraIdentity identity)
             throw new InvalidOperationException("Сначала подключите камеру ToupTek и откройте видеопоток.");
 
-        string serial = identity.SerialNumber;
-        if (string.IsNullOrWhiteSpace(serial))
-            throw new InvalidOperationException("Камера не вернула серийный номер.");
-        var entry = new RegisteredCamera(camera.Info.Provider, identity.Model.Trim(), serial.Trim(), DateTimeOffset.Now);
+        string? serial = CameraSerialNumber.TryGetSerialNumber(camera);
+        if (serial is null)
+            throw new InvalidOperationException(
+                "Камера не сообщила серийный номер, поэтому зарегистрировать её нельзя.\n" +
+                "Калибровки продолжают работать по идентификатору подключения. " +
+                "Переподключите камеру или обновите ToupCam SDK и повторите регистрацию.");
+        var entry = new RegisteredCamera(camera.Info.Provider, identity.Model.Trim(), serial, DateTimeOffset.Now);
         _preferences.RegisteredCameras.RemoveAll(c =>
             string.Equals(c.Provider, entry.Provider, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(c.SerialNumber, entry.SerialNumber, StringComparison.OrdinalIgnoreCase));
@@ -158,9 +161,7 @@ public sealed partial class MainViewModel
     }
 
     private static string CalibrationCameraIdentity(ICamera camera) =>
-        camera is ICameraIdentity identity && !string.IsNullOrWhiteSpace(identity.SerialNumber)
-            ? identity.SerialNumber
-            : camera.Info.Id;
+        CameraSerialNumber.CalibrationCameraId(camera);
 
     private bool CanOpen() => SelectedCamera is not null && !IsRecording && !IsEdfCapturing && !IsEdfCountdownActive && !IsHdrCapturing && !IsEdfSaving;
 
@@ -536,23 +537,15 @@ public sealed partial class MainViewModel
                 CurrentObjectiveMagnification, null, CalibrationCameraIdentity(camera));
             string path = Path.GetFullPath(Path.Combine(ActiveCaptureDirectory(),
                 $"HDR_Result_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png"));
-            var metadata = new ImageDocumentMetadata
-            {
-                ImageWidth = result.Width,
-                ImageHeight = result.Height,
-                ObjectiveMagnification = CurrentObjectiveMagnification,
-                MicrometersPerPixelX = calibration.Scale?.MicrometersPerPixelX,
-                MicrometersPerPixelY = calibration.Scale?.MicrometersPerPixelY,
-                CalibrationScaleIsAuthoritative = true,
-                ProcessingDescription = $"HDR highlight merge: (Ia + {hdrX.ToString("0.00", CultureInfo.InvariantCulture)}×Ib)×K; " +
+            var metadata = ProcessedImageMetadata.Create(result.Width, result.Height,
+                CurrentObjectiveMagnification, calibration.Scale, calibration.Key,
+                $"HDR highlight merge: (Ia + {hdrX.ToString("0.00", CultureInfo.InvariantCulture)}×Ib)×K; " +
                     $"X={hdrX.ToString("0.00", CultureInfo.InvariantCulture)}; K={hdrK.ToString("0.00", CultureInfo.InvariantCulture)}; " +
                     $"minimum K in highlights={hdrMinK.ToString("0.00", CultureInfo.InvariantCulture)}; " +
                     $"exposures (short/base)={exposureLabel}; fixed gain={fixedGain}%.",
-                CalibrationKey = calibration.Key,
-                Camera = new CameraSettingsSnapshot(SelectedCamera?.Provider, camera.Info.Id, camera.Info.Name,
+                new CameraSettingsSnapshot(SelectedCamera?.Provider, camera.Info.Id, camera.Info.Name,
                     source.Width, source.Height, source.Format, source.Timestamp, false,
-                    baseExposureUs / 1000.0, fixedGain),
-            };
+                    baseExposureUs / 1000.0, fixedGain));
             string frameTimesLabel = string.Join(" / ", frameCaptureDurationsMs.Select(value =>
                 value.ToString("0", CultureInfo.CurrentCulture) + " мс"));
             string captureTiming = $"Захват пары: {pairCaptureDurationMs.ToString("0", CultureInfo.CurrentCulture)} мс " +
@@ -929,19 +922,11 @@ public sealed partial class MainViewModel
             $"input={source.Width}×{source.Height}; output={result.Width}×{result.Height}; " +
             $"zoom={(_edfZoomMagnification > 0 ? _edfZoomMagnification : source.ZoomMagnification).ToString("G", CultureInfo.InvariantCulture)}×; " +
             $"front lens={source.FrontLensMagnification.ToString("G", CultureInfo.InvariantCulture)}×.";
-        var metadata = new ImageDocumentMetadata
-        {
-            ImageWidth = result.Width,
-            ImageHeight = result.Height,
-            ObjectiveMagnification = _edfZoomMagnification > 0 ? _edfZoomMagnification : source.ZoomMagnification,
-            MicrometersPerPixelX = _edfCaptureCalibrationScale?.MicrometersPerPixelX,
-            MicrometersPerPixelY = _edfCaptureCalibrationScale?.MicrometersPerPixelY,
-            CalibrationScaleIsAuthoritative = true,
-            ProcessingDescription = processingDescription,
-            CalibrationKey = outputCalibrationKey,
-            Camera = new CameraSettingsSnapshot(null, _edfCaptureCameraId, _edfCaptureCameraName,
-                source.Width, source.Height, source.Format, source.Timestamp, null, null, null),
-        };
+        var metadata = ProcessedImageMetadata.Create(result.Width, result.Height,
+            _edfZoomMagnification > 0 ? _edfZoomMagnification : source.ZoomMagnification,
+            _edfCaptureCalibrationScale, outputCalibrationKey, processingDescription,
+            new CameraSettingsSnapshot(null, _edfCaptureCameraId, _edfCaptureCameraName,
+                source.Width, source.Height, source.Format, source.Timestamp, null, null, null));
 
         string fileName = $"EDF_Result_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png";
         string directory = ActiveCaptureDirectory();

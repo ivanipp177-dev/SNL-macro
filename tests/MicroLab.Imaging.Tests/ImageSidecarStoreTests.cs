@@ -8,6 +8,37 @@ namespace MicroLab.Imaging.Tests;
 public sealed class ImageSidecarStoreTests
 {
     [Fact]
+    public void ProcessedImageMetadataIsNotAuthoritativeAndKeepsInheritedScaleAfterReload()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "MicroLab.Imaging.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string imagePath = Path.Combine(directory, "HDR_Result.png");
+        var key = new CalibrationKey("SN-42", 2, 1920, 1080);
+        var metadata = ProcessedImageMetadata.Create(1920, 1080, 2, new CalibrationScale(1.5, 1.5), key,
+            "HDR highlight merge; X=0.50; K=0.35.",
+            new CameraSettingsSnapshot("ToupTek", "usb-1", "Camera", 1920, 1080,
+                PixelFormat.Bgr32, DateTimeOffset.Parse("2026-12-24T10:00:00Z"), false, 20, 100));
+
+        try
+        {
+            Assert.False(metadata.CalibrationScaleIsAuthoritative);
+            ImageSidecarStore.Save(imagePath, metadata);
+            var restored = ImageSidecarStore.Load(imagePath);
+
+            Assert.NotNull(restored);
+            Assert.False(restored.CalibrationScaleIsAuthoritative);
+            Assert.Equal(key, restored.CalibrationKey);
+            Assert.Equal(1.5, restored.MicrometersPerPixelX);
+            Assert.Equal(1.5, restored.MicrometersPerPixelY);
+            Assert.Equal("HDR highlight merge; X=0.50; K=0.35.", restored.ProcessingDescription);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void SaveAndLoad_RoundTripsImageMetadataAndEveryFigureKind()
     {
         string directory = Path.Combine(Path.GetTempPath(), "MicroLab.Imaging.Tests", Guid.NewGuid().ToString("N"));

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -246,6 +247,7 @@ public sealed class SessionWorkspace
         lock (_sync)
         {
             _events.Add(entry);
+            EnsureTrailingNewline(_eventsPath);
             File.AppendAllText(_eventsPath,
                 JsonSerializer.Serialize(entry, EventJsonOptions) + Environment.NewLine, Utf8WithoutBom);
         }
@@ -265,34 +267,35 @@ public sealed class SessionWorkspace
         if (json.Length > 0 && json[0] == '\uFEFF') json = json[1..];
 
         var result = new List<SessionEvent>();
-        int recordStart = -1;
+        int position = 0;
+        while (position < json.Length)
+        {
+            int recordStart = json.IndexOf('{', position);
+            if (recordStart < 0) break;
+            int recordEnd = FindObjectEnd(json, recordStart);
+            if (recordEnd >= 0 && TryParseEvent(json[recordStart..(recordEnd + 1)], out SessionEvent? entry))
+            {
+                result.Add(entry);
+                position = recordEnd + 1;
+            }
+            else
+            {
+                // A truncated or malformed record (for example, after a crash without a trailing
+                // newline) may swallow the next event. Resume from the next '{' after its start.
+                position = recordStart + 1;
+            }
+        }
+        return result;
+    }
+
+    private static int FindObjectEnd(string text, int start)
+    {
         int depth = 0;
         bool inString = false;
         bool escaped = false;
-        for (int i = 0; i < json.Length; i++)
+        for (int i = start; i < text.Length; i++)
         {
-            char current = json[i];
-            if (depth == 0)
-            {
-                if (current != '{') continue;
-                recordStart = i;
-                depth = 1;
-                inString = false;
-                escaped = false;
-                continue;
-            }
-
-            // SessionEvent is a flat object. If a malformed multi-line record never closed,
-            // a new object at the start of a line is a safe recovery point for the next event.
-            if (current == '{' && IsFirstNonWhitespaceOnLine(json, i))
-            {
-                recordStart = i;
-                depth = 1;
-                inString = false;
-                escaped = false;
-                continue;
-            }
-
+            char current = text[i];
             if (inString)
             {
                 if (escaped) escaped = false;
@@ -303,31 +306,43 @@ public sealed class SessionWorkspace
 
             if (current == '\"') inString = true;
             else if (current == '{') depth++;
-            else if (current == '}' && --depth == 0)
-            {
-                string recordJson = json[recordStart..(i + 1)];
-                try
-                {
-                    SessionEvent? entry = JsonSerializer.Deserialize<SessionEvent>(recordJson);
-                    if (entry is not null) result.Add(entry);
-                }
-                catch (JsonException)
-                {
-                    // Skip only this bad object; continue scanning subsequent records.
-                }
-                recordStart = -1;
-            }
+            else if (current == '}' && --depth == 0) return i;
         }
-        return result;
+        return -1;
     }
 
-    private static bool IsFirstNonWhitespaceOnLine(string text, int index)
+    private static bool TryParseEvent(string recordJson, [NotNullWhen(true)] out SessionEvent? entry)
     {
-        int lineStart = text.LastIndexOf('\n', Math.Max(0, index - 1));
-        lineStart = lineStart < 0 ? 0 : lineStart + 1;
-        for (int i = lineStart; i < index; i++)
-            if (!char.IsWhiteSpace(text[i])) return false;
-        return true;
+        entry = null;
+        try
+        {
+            SessionEvent? parsed = JsonSerializer.Deserialize<SessionEvent>(recordJson);
+            if (parsed is null || parsed.Id == Guid.Empty ||
+                string.IsNullOrWhiteSpace(parsed.Category) || parsed.Message is null)
+                return false;
+            entry = parsed;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Ensures the next appended record starts on its own line even if the previous write was cut off
+    /// (for example, by a crash) before its trailing newline.
+    /// </summary>
+    private static void EnsureTrailingNewline(string path)
+    {
+        if (!File.Exists(path)) return;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        if (stream.Length == 0) return;
+        stream.Seek(-1, SeekOrigin.End);
+        if (stream.ReadByte() == '\n') return;
+        stream.Seek(0, SeekOrigin.End);
+        byte[] newline = Encoding.UTF8.GetBytes(Environment.NewLine);
+        stream.Write(newline, 0, newline.Length);
     }
 
     public void End()

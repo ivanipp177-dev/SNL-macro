@@ -357,7 +357,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (string.IsNullOrWhiteSpace(cameraId)) return default;
 
         CameraInfo? cameraInfo = _session.Camera?.Info is { } active &&
-            (active.Id == cameraId || _session.Camera is ICameraIdentity activeIdentity && activeIdentity.SerialNumber == cameraId)
+            (active.Id == cameraId || CameraSerialNumber.TryGetSerialNumber(_session.Camera) == cameraId)
             ? active
             : Cameras.FirstOrDefault(camera => camera.Id == cameraId);
         var supported = cameraInfo?.Resolutions

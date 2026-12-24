@@ -55,6 +55,7 @@ public sealed partial class MainViewModel
             _trackedViewportTab.PropertyChanged += OnTrackedViewportTabPropertyChanged;
 
         OnPropertyChanged(nameof(IsSnapshotSelected));
+        OnPropertyChanged(nameof(CanSelectCalibrationReference));
         OnPropertyChanged(nameof(SelectedImageInfo));
         OnPropertyChanged(nameof(MiniPreviewSource));
         OnPropertyChanged(nameof(MiniViewportRect));
@@ -323,6 +324,7 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void ClearMeasurements()
     {
+        CalibrationMarks.Clear();
         if (SelectedWorkspaceTab is not { } tab) return;
         IsLineMeasurementMode = false;
         IsCircleMeasurementMode = false;

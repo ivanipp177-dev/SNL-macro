@@ -19,7 +19,25 @@ internal static class MarkdownDocxExporter
 
     public static void Export(string markdown, string outputPath, string reportPath)
     {
-        using var file = new FileStream(outputPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        string fullPath = Path.GetFullPath(outputPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        string temporaryPath = fullPath + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            ExportCore(markdown, temporaryPath, reportPath);
+            File.Move(temporaryPath, fullPath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); }
+            catch { /* preserve the export failure */ }
+            throw;
+        }
+    }
+
+    private static void ExportCore(string markdown, string outputPath, string reportPath)
+    {
+        using var file = new FileStream(outputPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         using var archive = new ZipArchive(file, ZipArchiveMode.Create);
         AddTextEntry(archive, "[Content_Types].xml",
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
@@ -30,6 +48,7 @@ internal static class MarkdownDocxExporter
             "<ct:Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>" +
             "<ct:Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>" +
             "<ct:Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
+            "<ct:Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>" +
             "</ct:Types>");
         AddTextEntry(archive, "_rels/.rels",
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
@@ -88,7 +107,7 @@ internal static class MarkdownDocxExporter
             i++;
         }
         body.Add(new XElement(W + "sectPr",
-            new XElement(W + "pgSz", new XAttribute(W + "w", "12240"), new XAttribute(W + "h", "15840")),
+            new XElement(W + "pgSz", new XAttribute(W + "w", "11906"), new XAttribute(W + "h", "16838")),
             new XElement(W + "pgMar", new XAttribute(W + "top", "900"), new XAttribute(W + "right", "900"),
                 new XAttribute(W + "bottom", "900"), new XAttribute(W + "left", "900"),
                 new XAttribute(W + "header", "450"), new XAttribute(W + "footer", "450"), new XAttribute(W + "gutter", "0"))));
@@ -96,17 +115,16 @@ internal static class MarkdownDocxExporter
             new XElement(W + "document", new XAttribute(XNamespace.Xmlns + "w", W),
                 new XAttribute(XNamespace.Xmlns + "r", R), new XAttribute(XNamespace.Xmlns + "wp", WP),
                 new XAttribute(XNamespace.Xmlns + "a", A), new XAttribute(XNamespace.Xmlns + "pic", PIC), body)));
-        if (imageRelationships.Count > 0)
-        {
-            var relationshipsXml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
-                .Append("<pkg:Relationships xmlns:pkg=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
-            foreach ((string id, string target) in imageRelationships)
-                relationshipsXml.Append("<pkg:Relationship Id=\"").Append(id)
-                    .Append("\" Type=\"").Append(ImageRelationshipType)
-                    .Append("\" Target=\"").Append(target).Append("\"/>");
-            relationshipsXml.Append("</pkg:Relationships>");
-            AddTextEntry(archive, "word/_rels/document.xml.rels", relationshipsXml.ToString());
-        }
+        AddXml(archive, "word/styles.xml", BuildStyles());
+        var relationshipsXml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+            .Append("<pkg:Relationships xmlns:pkg=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
+            .Append("<pkg:Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>");
+        foreach ((string id, string target) in imageRelationships)
+            relationshipsXml.Append("<pkg:Relationship Id=\"").Append(id)
+                .Append("\" Type=\"").Append(ImageRelationshipType)
+                .Append("\" Target=\"").Append(target).Append("\"/>");
+        relationshipsXml.Append("</pkg:Relationships>");
+        AddTextEntry(archive, "word/_rels/document.xml.rels", relationshipsXml.ToString());
     }
 
     private static XElement? TryEmbedImage(ZipArchive archive, string path, string description,
@@ -147,6 +165,34 @@ internal static class MarkdownDocxExporter
                     new XAttribute("descr", description)),
                 new XElement(WP + "cNvGraphicFramePr", new XElement(A + "graphicFrameLocks", new XAttribute("noChangeAspect", "1"))),
                 new XElement(A + "graphic", new XElement(A + "graphicData", new XAttribute("uri", PIC.NamespaceName), picture))))));
+    }
+
+    private static XDocument BuildStyles()
+    {
+        XElement ParagraphStyle(string id, string name, int halfPointSize, string? color = null) =>
+            new(W + "style", new XAttribute(W + "type", "paragraph"), new XAttribute(W + "styleId", id),
+                new XElement(W + "name", new XAttribute(W + "val", name)),
+                new XElement(W + "basedOn", new XAttribute(W + "val", "Normal")),
+                new XElement(W + "next", new XAttribute(W + "val", "Normal")),
+                new XElement(W + "uiPriority", new XAttribute(W + "val", "9")), 
+                new XElement(W + "qFormat"),
+                new XElement(W + "pPr", new XElement(W + "keepNext")),
+                new XElement(W + "rPr", new XElement(W + "b"),
+                    color is null ? null : new XElement(W + "color", new XAttribute(W + "val", color)),
+                    new XElement(W + "sz", new XAttribute(W + "val", halfPointSize))));
+
+        return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"),
+            new XElement(W + "styles", new XAttribute(XNamespace.Xmlns + "w", W),
+                new XElement(W + "docDefaults",
+                    new XElement(W + "rPrDefault", new XElement(W + "rPr",
+                        new XElement(W + "rFonts", new XAttribute(W + "ascii", "Calibri"), new XAttribute(W + "hAnsi", "Calibri")),
+                        new XElement(W + "sz", new XAttribute(W + "val", "22")),
+                        new XElement(W + "lang", new XAttribute(W + "val", "ru-RU"))))),
+                new XElement(W + "style", new XAttribute(W + "type", "paragraph"), new XAttribute(W + "default", "1"),
+                    new XAttribute(W + "styleId", "Normal"), new XElement(W + "name", new XAttribute(W + "val", "Normal"))),
+                ParagraphStyle("Heading1", "heading 1", 32, "1F4E79"),
+                ParagraphStyle("Heading2", "heading 2", 28, "2F5496"),
+                ParagraphStyle("Heading3", "heading 3", 24, "5B9BD5")));
     }
 
     private static XElement Paragraph(string text, string? style = null)
@@ -223,8 +269,30 @@ internal static class MarkdownDocxExporter
         return table;
     }
 
-    private static string[] SplitRow(string line) =>
-        line.Trim().Trim('|').Split('|').Select(cell => cell.Replace("\\|", "|", StringComparison.Ordinal)).ToArray();
+    private static string[] SplitRow(string line)
+    {
+        string value = line.Trim();
+        if (value.StartsWith('|')) value = value[1..];
+        if (value.EndsWith('|')) value = value[..^1];
+        var cells = new List<string>();
+        var cell = new StringBuilder();
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '\\' && i + 1 < value.Length && value[i + 1] == '|')
+            {
+                cell.Append('|');
+                i++;
+            }
+            else if (value[i] == '|')
+            {
+                cells.Add(cell.ToString());
+                cell.Clear();
+            }
+            else cell.Append(value[i]);
+        }
+        cells.Add(cell.ToString());
+        return cells.ToArray();
+    }
 
     private static void AddTextEntry(ZipArchive archive, string path, string content)
     {

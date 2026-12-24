@@ -324,7 +324,11 @@ public static class MicrometerCalibrationAnalyzer
         double markAxisX = Math.Cos(mark.Angle);
         double markAxisY = Math.Sin(mark.Angle);
         double coarsePosition = mark.X * scaleAxisX + mark.Y * scaleAxisY;
-        int radius = (int)Math.Clamp(Math.Round(coarsePitch * 0.15), 3, 16);
+        // Scale the refinement window with the detected stroke thickness. A fixed 16 px
+        // cap is too narrow for broad engravings at 4K: if the blurred-mask centroid is
+        // biased beyond that window, the original-image V-profile cannot recenter it.
+        int radius = (int)Math.Clamp(Math.Round(Math.Max(coarsePitch * 0.15, mark.Thickness)),
+            3, Math.Max(3, Math.Round(coarsePitch * 0.35)));
         int halfSegment = (int)Math.Clamp(Math.Round(mark.Length * 0.20), 4, 40);
         int bandHalfWidth = Math.Clamp(halfSegment / (scanCount * 2), 1, 3);
         var profile = new double[radius * 2 + 1];
@@ -357,16 +361,22 @@ public static class MicrometerCalibrationAnalyzer
             double baseline = (profile[0] + profile[^1]) * 0.5;
             if (profile[peak] - baseline < 2.0) continue;
 
-            double weightedOffset = 0;
-            double totalWeight = 0;
-            for (int i = Math.Max(0, peak - 2); i <= Math.Min(profile.Length - 1, peak + 2); i++)
-            {
-                double weight = Math.Max(0, profile[i] - baseline);
-                weightedOffset += (i - radius) * weight;
-                totalWeight += weight;
-            }
-            if (totalWeight > 1e-6)
-                scanCenters.Add(coarsePosition + Math.Clamp(weightedOffset / totalWeight, -radius, radius));
+        // Center the whole engraved stroke between its half-contrast edges, rather
+        // than using only the darkest core. This avoids shrinking the reference span
+        // by roughly one stroke width when the extreme ticks have a V-shaped profile.
+            double halfContrast = baseline + (profile[peak] - baseline) * 0.5;
+            int left = peak;
+            while (left > 0 && profile[left] > halfContrast) left--;
+            int right = peak;
+            while (right < profile.Length - 1 && profile[right] > halfContrast) right++;
+            if (left == 0 || right == profile.Length - 1 || right <= left) continue;
+
+            double leftCrossing = left + (halfContrast - profile[left]) /
+                Math.Max(1e-6, profile[left + 1] - profile[left]);
+            double rightCrossing = right - 1 + (halfContrast - profile[right - 1]) /
+                Math.Min(-1e-6, profile[right] - profile[right - 1]);
+            double centerOffset = (leftCrossing + rightCrossing) / 2 - radius;
+            scanCenters.Add(coarsePosition + Math.Clamp(centerOffset, -radius, radius));
         }
 
         if (scanCenters.Count < 3) return coarsePosition;

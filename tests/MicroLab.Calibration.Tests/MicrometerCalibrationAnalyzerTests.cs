@@ -294,6 +294,31 @@ public sealed class MicrometerCalibrationAnalyzerTests
     }
 
     [Fact]
+    public void Analyze_UsesStrokeCentersWhenExtremeMarksHaveDifferentWidths()
+    {
+        const int width = 768;
+        const int height = 256;
+        byte[] gray = Enumerable.Repeat((byte)245, width * height).ToArray();
+        int[] widths = [6, 10, 14, 8, 12, 6, 14, 10, 8];
+        for (int tick = 0; tick < widths.Length; tick++)
+        {
+            int centerX = 120 + tick * 40;
+            int strokeWidth = widths[tick];
+            int startX = centerX - strokeWidth / 2;
+            for (int y = 84; y < 172; y++)
+            for (int x = startX; x < startX + strokeWidth; x++)
+                gray[y * width + x] = x < centerX ? (byte)20 : (byte)45;
+        }
+
+        MicrometerCalibrationResult result = MicrometerCalibrationAnalyzer.Analyze(gray, width, height);
+
+        Assert.Equal(widths.Length, result.DetectedMarks);
+        Assert.Equal(widths.Length - 1, result.MinimumIntervals);
+        Assert.InRange(result.DistanceBetweenExtremeMarksPixels, 319.0, 321.0);
+        Assert.InRange(result.MicrometersPerPixel, 0.249, 0.251);
+    }
+
+    [Fact]
     public void Analyze_RequiresPackedGray8PixelArray()
     {
         Assert.Throws<ArgumentException>(() =>

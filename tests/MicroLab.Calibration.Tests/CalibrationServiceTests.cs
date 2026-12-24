@@ -134,7 +134,7 @@ public sealed class CalibrationServiceTests
     }
 
     [Fact]
-    public void CalibrationExtrapolatesAcrossZoomAndFrontLens()
+    public void ZoomAndFrontLensExtrapolationRequireAnExplicitReference()
     {
         var savedKey = new CalibrationKey("camera-1", 2, Hd.Width, Hd.Height, 0.75);
         var service = new CalibrationService([
@@ -143,18 +143,23 @@ public sealed class CalibrationServiceTests
         var zoomFour = new OpticalSystemContext("camera-1", 4, null, [Hd], 0.75);
         var otherFrontLens = new OpticalSystemContext("camera-1", 4, null, [Hd], 1.0);
 
-        CalibrationScale? extrapolated = service.GetScaleForCurrentMode(zoomFour, Hd);
-
-        Assert.NotNull(extrapolated);
-        Assert.Equal(2.5, extrapolated.MicrometersPerPixelX);
-        Assert.Equal(2.5, extrapolated.MicrometersPerPixelY);
-        Assert.Equal(CalibrationValidityStatus.CalculatedFromReference,
+        Assert.Null(service.GetScaleForCurrentMode(zoomFour, Hd));
+        Assert.Equal(CalibrationValidityStatus.ReferenceSelectionRequired,
             service.Validate(zoomFour, Hd).Status);
-        CalibrationScale? lensExtrapolated = service.GetScaleForCurrentMode(otherFrontLens, Hd);
-        Assert.NotNull(lensExtrapolated);
-        Assert.Equal(1.875, lensExtrapolated.MicrometersPerPixelX);
+        CalibrationValidationResult extrapolated = service.Validate(zoomFour, Hd, savedKey);
+        Assert.Equal(CalibrationValidityStatus.CalculatedFromReference, extrapolated.Status);
+        Assert.Equal(2.5, extrapolated.Record!.MicrometersPerPixelX);
+        Assert.Equal(2.5, extrapolated.Record.MicrometersPerPixelY);
+        Assert.Equal(savedKey, extrapolated.ReferenceKey);
+        Assert.Equal(savedKey, extrapolated.Record.ReferenceKey);
+
+        Assert.Null(service.GetScaleForCurrentMode(otherFrontLens, Hd));
+        CalibrationValidationResult lensExtrapolated = service.Validate(otherFrontLens, Hd, savedKey);
+        Assert.Equal(1.875, lensExtrapolated.Record!.MicrometersPerPixelX);
         var zoomFour4k = new OpticalSystemContext("camera-1", 4, null, [Hd, FullHd], 1.0);
-        Assert.Equal(0.9375, service.GetScaleForCurrentMode(zoomFour4k, FullHd)?.MicrometersPerPixelX);
+        CalibrationValidationResult resolutionAndLens = service.Validate(zoomFour4k, FullHd, savedKey);
+        Assert.Equal(CalibrationValidityStatus.CalculatedFromReference, resolutionAndLens.Status);
+        Assert.Equal(0.9375, resolutionAndLens.Record!.MicrometersPerPixelX);
     }
 
     [Fact]

@@ -1,0 +1,3 @@
+Удалить из проекта как неиспользуемые и противоречащие макроскопной модели:
+- src/MicroLab.App/ObjectiveProfile.cs
+- src/MicroLab.App/ObjectiveMagnificationConverter.cs

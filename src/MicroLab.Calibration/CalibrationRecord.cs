@@ -12,10 +12,12 @@ public sealed record CalibrationRecord
     public CalibrationScale Scale => new(MicrometersPerPixelX, MicrometersPerPixelY);
     public DateTimeOffset CalibratedAt { get; }
     public CalibrationSource Source { get; }
+    /// <summary>Опорная запись, если эта запись была рассчитана от другого разрешения.</summary>
+    public CalibrationKey? ReferenceKey { get; }
 
     public CalibrationRecord(CalibrationKey key, double micrometersPerPixelX,
         double micrometersPerPixelY, DateTimeOffset calibratedAt,
-        CalibrationSource source = CalibrationSource.Measured)
+        CalibrationSource source = CalibrationSource.Measured, CalibrationKey? referenceKey = null)
     {
         ArgumentNullException.ThrowIfNull(key);
         ValidateScale(micrometersPerPixelX, nameof(micrometersPerPixelX));
@@ -26,6 +28,7 @@ public sealed record CalibrationRecord
         MicrometersPerPixelY = micrometersPerPixelY;
         CalibratedAt = calibratedAt;
         Source = source;
+        ReferenceKey = referenceKey;
     }
 
     private static void ValidateScale(double value, string parameterName)

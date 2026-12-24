@@ -325,6 +325,33 @@ public partial class MainWindow : Window
 
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
+    private void SelectCalibrationReference_Click(object sender, RoutedEventArgs e)
+    {
+        IReadOnlyList<CalibrationRecord> candidates = _vm.GetCalibrationReferenceCandidates();
+        if (candidates.Count == 0)
+        {
+            MessageBox.Show(this,
+                "Не найдены опорные калибровки этой камеры с совместимым соотношением сторон.",
+                "Опорная калибровка", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var dialog = new CalibrationReferenceWindow(candidates) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedKey is not { } referenceKey) return;
+        try
+        {
+            if (!_vm.ApplyCalibrationReference(referenceKey))
+                MessageBox.Show(this,
+                    "Выбранную опорную калибровку нельзя применить к этому снимку. Проверьте камеру, C-mount и геометрию кадра.",
+                    "Опорная калибровка", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Не удалось применить опорную калибровку",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void Calibration_Click(object sender, RoutedEventArgs e)
     {
         if (!_vm.IsAdmin) return;

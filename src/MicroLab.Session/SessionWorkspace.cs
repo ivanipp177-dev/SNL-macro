@@ -12,6 +12,12 @@ public sealed class SessionWorkspace
         WriteIndented = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+    private static readonly JsonSerializerOptions EventJsonOptions = new()
+    {
+        WriteIndented = false,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+    private static readonly System.Text.UTF8Encoding Utf8WithoutBom = new(false);
     private readonly object _sync = new();
     private readonly string _metadataPath;
     private readonly string _eventsPath;
@@ -239,7 +245,8 @@ public sealed class SessionWorkspace
         lock (_sync)
         {
             _events.Add(entry);
-            File.AppendAllText(_eventsPath, JsonSerializer.Serialize(entry, JsonOptions) + Environment.NewLine, System.Text.Encoding.UTF8);
+            File.AppendAllText(_eventsPath,
+                JsonSerializer.Serialize(entry, EventJsonOptions) + Environment.NewLine, Utf8WithoutBom);
         }
         EventAdded?.Invoke(this, entry);
         return entry;
@@ -253,19 +260,25 @@ public sealed class SessionWorkspace
     private List<SessionEvent> ReadEventsUnlocked()
     {
         if (!File.Exists(_eventsPath)) return [];
+        byte[] utf8 = File.ReadAllBytes(_eventsPath);
+        int offset = utf8.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0;
+        var reader = new Utf8JsonReader(utf8.AsSpan(offset), isFinalBlock: true,
+            state: new JsonReaderState(new JsonReaderOptions { AllowMultipleValues = true }));
         var result = new List<SessionEvent>();
-        foreach (string line in File.ReadLines(_eventsPath))
+        try
         {
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            try
+            while (reader.Read())
             {
-                var entry = JsonSerializer.Deserialize<SessionEvent>(line);
+                if (reader.TokenType != JsonTokenType.StartObject) continue;
+                using JsonDocument document = JsonDocument.ParseValue(ref reader);
+                SessionEvent? entry = document.RootElement.Deserialize<SessionEvent>();
                 if (entry is not null) result.Add(entry);
             }
-            catch (JsonException)
-            {
-                // Keep the readable portion of the journal if the final line was interrupted.
-            }
+        }
+        catch (JsonException)
+        {
+            // Keep all complete records before a truncated/corrupted tail. This also reads
+            // legacy indented JSON objects concatenated with whitespace as separate records.
         }
         return result;
     }

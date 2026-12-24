@@ -25,9 +25,13 @@ namespace MicroLab.App;
 
 public sealed partial class MainViewModel
 {
-    [ObservableProperty] private IReadOnlyList<CalibrationMark> _calibrationMarks = Array.Empty<CalibrationMark>();
+    [ObservableProperty] private ObservableCollection<CalibrationMark> _calibrationMarks = [];
 
-    public void SetCalibrationMarks(IEnumerable<CalibrationMark> marks) => CalibrationMarks = marks.ToArray();
+    public void SetCalibrationMarks(IEnumerable<CalibrationMark> marks)
+    {
+        CalibrationMarks.Clear();
+        foreach (CalibrationMark mark in marks) CalibrationMarks.Add(mark);
+    }
 
     public BitmapSource? GetCalibrationImage()
     {
@@ -50,8 +54,12 @@ public sealed partial class MainViewModel
     public string? GetCalibrationCameraId()
     {
         if (SelectedWorkspaceTab is SnapshotTab snapshot)
-            return snapshot.Metadata?.CalibrationKey?.CameraId ?? snapshot.Metadata?.Camera?.DeviceId ??
-                _session.Camera?.Info.Id ?? SelectedCamera?.Id;
+        {
+            if (snapshot.Metadata?.CalibrationKey?.CameraId is { } savedCameraId) return savedCameraId;
+            if (snapshot.Metadata?.CalibrationReferenceKey?.CameraId is { } referenceCameraId) return referenceCameraId;
+            if (_session.Camera is ICameraIdentity activeIdentity) return activeIdentity.SerialNumber;
+            return snapshot.Metadata?.Camera?.DeviceId ?? _session.Camera?.Info.Id ?? SelectedCamera?.Id;
+        }
         return _session.Camera is ICameraIdentity identity
             ? identity.SerialNumber
             : _session.Camera?.Info.Id ?? SelectedCamera?.Id;
@@ -76,6 +84,56 @@ public sealed partial class MainViewModel
     {
         EnsureAdminCalibrationAccess();
         return CalibrationStore.Load();
+    }
+
+    public IReadOnlyList<CalibrationRecordModel> GetCalibrationReferenceCandidates()
+    {
+        if (SelectedWorkspaceTab is not SnapshotTab snapshot) return Array.Empty<CalibrationRecordModel>();
+        string? cameraId = snapshot.Metadata?.CalibrationKey?.CameraId ??
+            snapshot.Metadata?.CalibrationReferenceKey?.CameraId ?? GetCalibrationCameraId();
+        if (string.IsNullOrWhiteSpace(cameraId)) return Array.Empty<CalibrationRecordModel>();
+        double aspect = snapshot.Image.PixelWidth / (double)snapshot.Image.PixelHeight;
+        double? targetCMount = snapshot.Metadata?.CalibrationKey?.CMountMagnification ?? _preferences.CMountMagnification;
+        return CalibrationStore.Load()
+            .Where(record => record.Key.CameraId == cameraId &&
+                Math.Abs(record.Key.Width / (double)record.Key.Height - aspect) <= 1e-6 &&
+                (record.Key.CMountMagnification is null) == (targetCMount is null))
+            .OrderBy(record => record.Source == CalibrationSource.Measured ? 0 : 1)
+            .ThenByDescending(record => record.CalibratedAt)
+            .ToArray();
+    }
+
+    public bool ApplyCalibrationReference(CalibrationKey referenceKey)
+    {
+        if (SelectedWorkspaceTab is not SnapshotTab snapshot) return false;
+        string? cameraId = referenceKey.CameraId;
+        ImageDocumentMetadata metadata = snapshot.Metadata ?? new ImageDocumentMetadata
+        {
+            ImageFileName = Path.GetFileName(snapshot.Path),
+            ImageWidth = snapshot.Image.PixelWidth,
+            ImageHeight = snapshot.Image.PixelHeight,
+            ObjectiveMagnification = CurrentObjectiveMagnification,
+        };
+        double objective = metadata.ObjectiveMagnification > 0
+            ? metadata.ObjectiveMagnification : CurrentObjectiveMagnification;
+        CalibrationLookup lookup = FindCalibrationLookup(snapshot.Image.PixelWidth, snapshot.Image.PixelHeight,
+            objective, metadata, cameraId, referenceKey);
+        if (lookup.Scale is null || lookup.Key is null ||
+            lookup.Status is not (CalibrationValidityStatus.Valid or CalibrationValidityStatus.CalculatedFromReference))
+            return false;
+
+        metadata.ImageWidth = snapshot.Image.PixelWidth;
+        metadata.ImageHeight = snapshot.Image.PixelHeight;
+        metadata.CalibrationReferenceKey = referenceKey;
+        metadata.CalibrationKey = lookup.Key;
+        metadata.MicrometersPerPixelX = lookup.Scale.MicrometersPerPixelX;
+        metadata.MicrometersPerPixelY = lookup.Scale.MicrometersPerPixelY;
+        metadata.CalibrationScaleIsAuthoritative = false;
+        ImageSidecarStore.Save(snapshot.Path, metadata);
+        snapshot.Metadata = metadata;
+        NotifyCalibrationState();
+        OnPropertyChanged(nameof(Conclusion));
+        return true;
     }
 
     public void SaveCalibrationRecords(IEnumerable<CalibrationRecordModel> records)

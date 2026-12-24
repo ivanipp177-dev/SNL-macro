@@ -25,6 +25,7 @@ public sealed class ImageSidecarStoreTests
         var metadata = new ImageDocumentMetadata
         {
             ImageFileName = Path.GetFileName(imagePath),
+            Conclusion = "Calibration passed; no visible defects.",
             GraphicsFlattened = true,
             OriginalImageFileName = "sample.original.tif",
             ImageWidth = 1000,
@@ -33,6 +34,7 @@ public sealed class ImageSidecarStoreTests
             MicrometersPerPixelX = 0.125,
             MicrometersPerPixelY = 0.125,
             CalibrationKey = new CalibrationKey("device-7", 10, 1000, 500),
+            CalibrationReferenceKey = new CalibrationKey("device-7", 5, 1920, 1080, 1.0, 0.50),
             Camera = new CameraSettingsSnapshot("sim", "device-7", "Test camera", 1920, 1080,
                 PixelFormat.Bgr32, DateTimeOffset.Parse("2026-12-12T10:11:12Z"), true, 2.5, 110),
             Measurements = figures,
@@ -47,6 +49,7 @@ public sealed class ImageSidecarStoreTests
             Assert.NotNull(restored);
             Assert.Equal(Path.GetFullPath(imagePath) + ".json", ImageSidecarStore.GetSidecarPath(imagePath));
             Assert.Equal("sample.tif", restored.ImageFileName);
+            Assert.Equal("Calibration passed; no visible defects.", restored.Conclusion);
             Assert.Equal(1000, restored.ImageWidth);
             Assert.Equal(500, restored.ImageHeight);
             Assert.True(restored.GraphicsFlattened);
@@ -55,6 +58,7 @@ public sealed class ImageSidecarStoreTests
             Assert.Equal(0.125, restored.MicrometersPerPixelX);
             Assert.Equal(0.125, restored.MicrometersPerPixelY);
             Assert.Equal(new CalibrationKey("device-7", 10, 1000, 500), restored.CalibrationKey);
+            Assert.Equal(new CalibrationKey("device-7", 5, 1920, 1080, 1.0, 0.50), restored.CalibrationReferenceKey);
             Assert.Equal(3, restored.SchemaVersion);
             Assert.Equal(6, restored.Measurements.Count);
             Assert.Equal(figures.Select(item => item.GetType()), restored.Measurements.Select(item => item.GetType()));
@@ -69,6 +73,7 @@ public sealed class ImageSidecarStoreTests
             using var json = System.Text.Json.JsonDocument.Parse(
                 File.ReadAllText(ImageSidecarStore.GetSidecarPath(imagePath)));
             Assert.Equal(3, json.RootElement.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal("Calibration passed; no visible defects.", json.RootElement.GetProperty("conclusion").GetString());
             Assert.Equal(0.125, json.RootElement.GetProperty("micrometersPerPixelX").GetDouble());
             Assert.Equal(0.125, json.RootElement.GetProperty("micrometersPerPixelY").GetDouble());
             Assert.Equal("device-7", json.RootElement.GetProperty("calibrationKey").GetProperty("cameraId").GetString());

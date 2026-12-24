@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\MicroLab.App\AccessControl.cs" Link="App\AccessControl.cs" />
     <Compile Include="..\..\src\MicroLab.App\CorruptStorageBackup.cs" Link="App\CorruptStorageBackup.cs" />
+    <Compile Include="..\..\src\MicroLab.App\MeasurementUnitFormatter.cs" Link="App\MeasurementUnitFormatter.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\MicroLab.Core\MicroLab.Core.csproj" />

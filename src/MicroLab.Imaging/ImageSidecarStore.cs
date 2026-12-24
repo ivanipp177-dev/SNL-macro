@@ -72,6 +72,7 @@ public static class ImageSidecarStore
             SavedAt = metadata.SavedAt,
             ImageFileName = metadata.ImageFileName,
             SampleDescription = metadata.SampleDescription,
+            Conclusion = metadata.Conclusion,
             GraphicsFlattened = metadata.GraphicsFlattened,
             OriginalImageFileName = metadata.OriginalImageFileName,
             ImageWidth = metadata.ImageWidth,
@@ -80,6 +81,7 @@ public static class ImageSidecarStore
             MicrometersPerPixelX = metadata.MicrometersPerPixelX,
             MicrometersPerPixelY = metadata.MicrometersPerPixelY,
             CalibrationKey = metadata.CalibrationKey,
+            CalibrationReferenceKey = metadata.CalibrationReferenceKey,
             Camera = metadata.Camera,
             Measurements = (metadata.Measurements ?? [])
                 .Select(figure => ImageCoordinateMapper.ToPixels(figure, metadata.ImageWidth, metadata.ImageHeight))
@@ -105,6 +107,7 @@ public static class ImageSidecarStore
             SavedAt = payload.SavedAt,
             ImageFileName = payload.ImageFileName,
             SampleDescription = payload.SampleDescription,
+            Conclusion = payload.Conclusion ?? string.Empty,
             GraphicsFlattened = payload.GraphicsFlattened,
             OriginalImageFileName = payload.OriginalImageFileName,
             ImageWidth = payload.ImageWidth,
@@ -113,6 +116,7 @@ public static class ImageSidecarStore
             MicrometersPerPixelX = payload.MicrometersPerPixelX,
             MicrometersPerPixelY = payload.MicrometersPerPixelY,
             CalibrationKey = payload.CalibrationKey,
+            CalibrationReferenceKey = payload.CalibrationReferenceKey,
             Camera = payload.Camera,
             Measurements = (payload.Measurements ?? [])
                 .Select(figure => ImageCoordinateMapper.ToNormalized(figure, payload.ImageWidth, payload.ImageHeight))
@@ -135,6 +139,7 @@ public static class ImageSidecarStore
         public DateTimeOffset SavedAt { get; set; } = DateTimeOffset.Now;
         public string ImageFileName { get; set; } = string.Empty;
         public string SampleDescription { get; set; } = string.Empty;
+        public string? Conclusion { get; set; } = string.Empty;
         public bool GraphicsFlattened { get; set; }
         public string? OriginalImageFileName { get; set; }
         public int ImageWidth { get; set; }
@@ -143,6 +148,7 @@ public static class ImageSidecarStore
         public double? MicrometersPerPixelX { get; set; }
         public double? MicrometersPerPixelY { get; set; }
         public CalibrationKey? CalibrationKey { get; set; }
+        public CalibrationKey? CalibrationReferenceKey { get; set; }
         public CameraSettingsSnapshot? Camera { get; set; }
         public List<PixelMeasurementFigure> Measurements { get; set; } = [];
         public PixelScaleBarSnapshot? ScaleBar { get; set; }

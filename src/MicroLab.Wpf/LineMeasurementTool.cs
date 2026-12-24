@@ -66,8 +66,9 @@ public sealed class LineMeasurementTool : IMeasurementTool
         Point start = context.ImageToView(startImage);
         Point end = context.ImageToView(endImage);
         drawingContext.DrawLine(new Pen(new SolidColorBrush(context.LineColor), 2.2), start, end);
+        double pixelLength = (endImage - startImage).Length;
         DrawLabel(drawingContext,
-            $"{context.FormatMeasurement((endImage - startImage).Length * micrometersPerPixel)} мкм",
+            $"{context.FormatMeasurement(pixelLength * micrometersPerPixel)} мкм · {pixelLength.ToString("0.0", CultureInfo.CurrentCulture)} px",
             start, end, context.ViewSize, context.PixelsPerDip);
     }
 
@@ -174,11 +175,15 @@ public sealed class LineMeasurementTool : IMeasurementTool
         if (measurement is not DomainLineMeasurement line)
             throw new ArgumentException("LineMeasurementTool принимает только отрезок.", nameof(measurement));
 
-        Point start = context.ImageToView(new Point(line.StartX * context.ImageWidth, line.StartY * context.ImageHeight));
-        Point end = context.ImageToView(new Point(line.EndX * context.ImageWidth, line.EndY * context.ImageHeight));
+        Point startImage = new(line.StartX * context.ImageWidth, line.StartY * context.ImageHeight);
+        Point endImage = new(line.EndX * context.ImageWidth, line.EndY * context.ImageHeight);
+        Point start = context.ImageToView(startImage);
+        Point end = context.ImageToView(endImage);
+        double pixelLength = (endImage - startImage).Length;
         Color color = selected ? Color.FromRgb(64, 196, 255) : context.LineColor;
         drawingContext.DrawLine(new Pen(new SolidColorBrush(color), 2.2), start, end);
-        DrawLabel(drawingContext, $"{context.FormatMeasurement(line.DistanceMicrometers)} мкм",
+        DrawLabel(drawingContext,
+            $"{context.FormatMeasurement(line.DistanceMicrometers)} мкм · {pixelLength.ToString("0.0", CultureInfo.CurrentCulture)} px",
             start, end, context.ViewSize, context.PixelsPerDip);
         if (selected) DrawHandles(drawingContext, start, end);
     }

@@ -318,6 +318,18 @@
                           Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"/>
                 <MenuItem Header="Измерения..." Click="MeasurementSettings_Click"/>
             </MenuItem>
+            <MenuItem Header="Диагностика" Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}">
+                <MenuItem Header="Панель диагностики" IsCheckable="True"
+                          IsChecked="{Binding DiagnosticsPanelVisible, Mode=TwoWay}"/>
+                <Separator/>
+                <MenuItem Header="Параметры калибровки" IsCheckable="True"
+                          IsChecked="{Binding ShowCalibrationDiagnostics, Mode=TwoWay}"/>
+                <MenuItem Header="Камера и кадр" IsCheckable="True"
+                          IsChecked="{Binding ShowCameraDiagnostics, Mode=TwoWay}"/>
+                <MenuItem Header="Тестовый оверлей камеры" IsCheckable="True"
+                          IsChecked="{Binding CameraTestOverlayVisible, Mode=TwoWay}"
+                          ToolTip="Показывает текущую информацию о камере поверх изображения."/>
+            </MenuItem>
             <MenuItem Header="Помощь">
                 <MenuItem Header="О программе..." Click="About_Click"/>
             </MenuItem>
@@ -502,7 +514,12 @@
 
                         <Expander Header="Измерения" HeaderTemplate="{StaticResource PanelSectionHeaderTemplate}"
                                   IsExpanded="False" Margin="0,0,0,6">
-                            <UniformGrid Columns="2" Margin="8,8,8,10">
+                            <StackPanel Margin="8,8,8,10">
+                            <UniformGrid Columns="2">
+                                <Button Content="Опорная калибровка…" Margin="2" Padding="8,6"
+                                        Click="SelectCalibrationReference_Click"
+                                        IsEnabled="{Binding CanSelectCalibrationReference}"
+                                        ToolTip="Выберите источник масштаба для снимка; рассчитанный масштаб сохранится вместе со снимком."/>
                                 <ToggleButton Content="Линия" Margin="2" Padding="8,6"
                                               IsChecked="{Binding IsLineMeasurementMode, Mode=TwoWay}"
                                               IsEnabled="{Binding CanMeasureLine}"
@@ -530,12 +547,17 @@
                                               ToolTip="ЛКМ добавляет узлы; ПКМ завершает ломаную. Отображается её длина в мкм."/>
                                 <Button Content="Очистить" Margin="2" Padding="8,6"
                                         Command="{Binding ClearMeasurementsCommand}"
-                                        ToolTip="Удалить все измерения, сохранив масштабную линейку."/>
+                                        ToolTip="Удалить все измерения и отметки калибровки, сохранив масштабную линейку."/>
                                 <ToggleButton Content="Шкала" Margin="2" Padding="8,6"
                                               IsChecked="{Binding SelectedWorkspaceTab.ScaleBarVisible, Mode=TwoWay}"
                                               IsEnabled="{Binding CanMeasureLine}"
                                               ToolTip="Показать или скрыть масштабную линейку (по умолчанию 10 мкм); перетащите её, чтобы переместить."/>
                             </UniformGrid>
+                            <Border Margin="2,6,2,0" Padding="6" Background="#FFF1F5F9" CornerRadius="3">
+                                <TextBlock Text="{Binding MeasurementCalibrationDiagnostics}" TextWrapping="Wrap"
+                                           FontSize="11" Foreground="#FF334155"/>
+                            </Border>
+                            </StackPanel>
                         </Expander>
 
 
@@ -750,6 +772,44 @@
                                     </Grid>
                                 </GroupBox>
                             </StackPanel>
+                        </TabItem>
+                        <TabItem Header="Диагностика">
+                            <TabItem.Style>
+                                <Style TargetType="{x:Type TabItem}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsAdmin}" Value="True"/>
+                                                <Condition Binding="{Binding DiagnosticsPanelVisible}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TabItem.Style>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10">
+                                <StackPanel>
+                                    <TextBlock Text="Диагностические параметры" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <GroupBox Header="Активная калибровка" Margin="0,0,0,8"
+                                              Visibility="{Binding ShowCalibrationDiagnostics, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding MeasurementCalibrationDiagnostics}" TextWrapping="Wrap" Margin="8"/>
+                                    </GroupBox>
+                                    <GroupBox Header="Записи CalibrationStore для текущего разрешения" Margin="0,0,0,8"
+                                              Visibility="{Binding ShowCalibrationDiagnostics, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding MeasurementCalibrationRecordsDiagnostics}" TextWrapping="Wrap" Margin="8"/>
+                                    </GroupBox>
+                                    <GroupBox Header="Камера и кадр"
+                                              Visibility="{Binding ShowCameraDiagnostics, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel Margin="8">
+                                            <TextBlock TextWrapping="Wrap"><Run Text="Камера: "/><Run Text="{Binding SelectedCamera.Name}"/></TextBlock>
+                                            <TextBlock TextWrapping="Wrap"><Run Text="Режим потока: "/><Run Text="{Binding SelectedResolution}"/></TextBlock>
+                                            <TextBlock TextWrapping="Wrap"><Run Text="Зум: "/><Run Text="{Binding CurrentObjectiveMagnification, Mode=OneWay, StringFormat={}{0:G}}"/><Run Text="×; фронтальная линза: "/><Run Text="{Binding CurrentFrontLensMagnification, Mode=OneWay, StringFormat={}{0:G}}"/><Run Text="×; C-mount: "/><Run Text="{Binding CurrentCMountMagnification, Mode=OneWay, StringFormat={}{0:G}}"/></TextBlock>
+                                            <TextBlock Text="{Binding SelectedImageInfo}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
                         </TabItem>
                     </TabControl>
                 </Border>

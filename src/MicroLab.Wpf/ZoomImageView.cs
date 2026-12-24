@@ -31,8 +31,10 @@ public sealed class ZoomImageView : Border
         nameof(ViewportRect), typeof(Rect), typeof(ZoomImageView),
         new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
     public static readonly DependencyProperty CalibrationMarksProperty = DependencyProperty.Register(
-        nameof(CalibrationMarks), typeof(IReadOnlyList<MicroLab.Core.CalibrationMark>), typeof(ZoomImageView),
-        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).InvalidateVisual()));
+        nameof(CalibrationMarks), typeof(ObservableCollection<MicroLab.Core.CalibrationMark>), typeof(ZoomImageView),
+        new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetCalibrationMarks(
+            (ObservableCollection<MicroLab.Core.CalibrationMark>?)e.OldValue,
+            (ObservableCollection<MicroLab.Core.CalibrationMark>?)e.NewValue)));
     public static readonly DependencyProperty MeasurementsProperty = DependencyProperty.Register(
         nameof(Measurements), typeof(ObservableCollection<IMeasurementFigure>), typeof(ZoomImageView),
         new PropertyMetadata(null, (d, e) => ((ZoomImageView)d).SetMeasurements(
@@ -70,6 +72,7 @@ public sealed class ZoomImageView : Border
 
     private const double ZoomStep = 1.2;
     private const double MaxZoomFactor = 64;
+    private ObservableCollection<MicroLab.Core.CalibrationMark>? _calibrationMarks;
     private readonly Grid _overlay = new() { Background = Brushes.Transparent };
     private readonly LineMeasurementTool _lineMeasurementTool = new();
     private readonly CircleMeasurementTool _circleMeasurementTool = new();
@@ -147,11 +150,23 @@ public sealed class ZoomImageView : Border
         set => SetValue(ViewportRectProperty, value);
     }
 
-    public IReadOnlyList<MicroLab.Core.CalibrationMark>? CalibrationMarks
+    public ObservableCollection<MicroLab.Core.CalibrationMark>? CalibrationMarks
     {
-        get => (IReadOnlyList<MicroLab.Core.CalibrationMark>?)GetValue(CalibrationMarksProperty);
+        get => (ObservableCollection<MicroLab.Core.CalibrationMark>?)GetValue(CalibrationMarksProperty);
         set => SetValue(CalibrationMarksProperty, value);
     }
+
+    private void SetCalibrationMarks(ObservableCollection<MicroLab.Core.CalibrationMark>? oldMarks,
+        ObservableCollection<MicroLab.Core.CalibrationMark>? newMarks)
+    {
+        if (oldMarks is not null) oldMarks.CollectionChanged -= CalibrationMarks_CollectionChanged;
+        _calibrationMarks = newMarks;
+        if (newMarks is not null) newMarks.CollectionChanged += CalibrationMarks_CollectionChanged;
+        InvalidateVisual();
+    }
+
+    private void CalibrationMarks_CollectionChanged(object? sender,
+        System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => InvalidateVisual();
 
     public ObservableCollection<IMeasurementFigure>? Measurements
     {

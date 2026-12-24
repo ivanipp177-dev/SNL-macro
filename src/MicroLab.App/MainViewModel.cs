@@ -230,7 +230,50 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         : Presenter.Source;
     public Rect MiniViewportRect => SelectedWorkspaceTab?.ViewportRect ?? new Rect(0, 0, 1, 1);
     public double CurrentMicrometersPerPixel => ToUniformScale(GetCurrentCalibrationLookup().Scale);
+    [ObservableProperty] private bool _diagnosticsPanelVisible;
+    [ObservableProperty] private bool _showCalibrationDiagnostics = true;
+    [ObservableProperty] private bool _showCameraDiagnostics = true;
+
+    public string MeasurementCalibrationDiagnostics
+    {
+        get
+        {
+            CalibrationLookup lookup = GetCurrentCalibrationLookup();
+            var size = GetMeasurementImageSize();
+            string resolution = size is { } dimensions ? $"{dimensions.Width}×{dimensions.Height} px" : "нет кадра";
+            string scale = lookup.Scale is { } resolvedScale
+                ? $"X={resolvedScale.MicrometersPerPixelX.ToString("G17", CultureInfo.InvariantCulture)}; Y={resolvedScale.MicrometersPerPixelY.ToString("G17", CultureInfo.InvariantCulture)} мкм/px"
+                : "null";
+            string key = lookup.Key is { } resolvedKey
+                ? $"CameraId={resolvedKey.CameraId}; Objective={resolvedKey.ObjectiveMagnification.ToString("G17", CultureInfo.InvariantCulture)}×; FrontLens={resolvedKey.FrontLensMagnification.ToString("G17", CultureInfo.InvariantCulture)}×; CMount={resolvedKey.CMountMagnification?.ToString("G17", CultureInfo.InvariantCulture) ?? "null"}; Resolution={resolvedKey.Width}×{resolvedKey.Height}"
+                : "null";
+            string referenceKey = lookup.ReferenceKey is { } resolvedReferenceKey
+                ? $"CameraId={resolvedReferenceKey.CameraId}; Objective={resolvedReferenceKey.ObjectiveMagnification.ToString("G17", CultureInfo.InvariantCulture)}×; FrontLens={resolvedReferenceKey.FrontLensMagnification.ToString("G17", CultureInfo.InvariantCulture)}×; CMount={resolvedReferenceKey.CMountMagnification?.ToString("G17", CultureInfo.InvariantCulture) ?? "null"}; Resolution={resolvedReferenceKey.Width}×{resolvedReferenceKey.Height}"
+                : "null (точная запись или источник не передан)";
+            return $"Разрешение изображения: {resolution}\nlookup.Status: {lookup.Status?.ToString() ?? "null"}\nlookup.Scale: {scale}\nlookup.Key: {key}\nlookup.ReferenceKey: {referenceKey}";
+        }
+    }
+    public string MeasurementCalibrationRecordsDiagnostics
+    {
+        get
+        {
+            CalibrationLookup lookup = GetCurrentCalibrationLookup();
+            if (lookup.Key is not { } activeKey) return "Активный ключ не определён.";
+            CalibrationRecord[] candidates = CalibrationStore.Load()
+                .Where(record => record.Key.CameraId == activeKey.CameraId &&
+                    record.Key.Width == activeKey.Width && record.Key.Height == activeKey.Height &&
+                    record.Key.CMountMagnification == activeKey.CMountMagnification)
+                .OrderBy(record => Math.Abs(record.Key.ObjectiveMagnification - activeKey.ObjectiveMagnification) +
+                    Math.Abs(record.Key.FrontLensMagnification - activeKey.FrontLensMagnification))
+                .ThenBy(record => record.Source == CalibrationSource.Measured ? 0 : 1)
+                .ToArray();
+            if (candidates.Length == 0) return "В CalibrationStore нет записей для этой камеры, геометрии кадра и C-mount.";
+            return string.Join("\n", candidates.Select(record =>
+                $"{(record.Key == activeKey ? "[ТОЧНЫЙ КЛЮЧ] " : "")}zoom={record.Key.ObjectiveMagnification.ToString("G", CultureInfo.InvariantCulture)}×; lens={record.Key.FrontLensMagnification.ToString("G", CultureInfo.InvariantCulture)}×; {record.Source}; X={record.MicrometersPerPixelX.ToString("G17", CultureInfo.InvariantCulture)}; Y={record.MicrometersPerPixelY.ToString("G17", CultureInfo.InvariantCulture)}; ref={record.ReferenceKey?.Width.ToString() ?? "null"}×{record.ReferenceKey?.Height.ToString() ?? ""}"));
+        }
+    }
     public bool CanMeasureLine => CurrentMicrometersPerPixel > 0;
+    public bool CanSelectCalibrationReference => SelectedWorkspaceTab is SnapshotTab;
     public int MeasurementSignificantDigits => _preferences.MeasurementSignificantDigits;
     public Color MeasurementLineColor => ParseColorHex(_preferences.MeasurementLineColorHex);
     public double ScaleBarLengthMicrometers => _preferences.ScaleBarLengthMicrometers;
@@ -258,7 +301,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private readonly record struct CalibrationLookup(
-        CalibrationScale? Scale, CalibrationKey? Key, CalibrationValidityStatus? Status);
+        CalibrationScale? Scale, CalibrationKey? Key, CalibrationValidityStatus? Status,
+        CalibrationKey? ReferenceKey = null);
 
     private CalibrationLookup GetCurrentCalibrationLookup()
     {
@@ -274,7 +318,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (lease is null) return default;
         var frame = lease.Frame;
         return FindCalibrationLookup(frame.Width, frame.Height, CurrentObjectiveMagnification,
-            null, _session.Camera?.Info.Id);
+            null, GetCalibrationCameraId());
     }
 
     private (int Width, int Height)? GetMeasurementImageSize()
@@ -286,10 +330,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private CalibrationLookup FindCalibrationLookup(int width, int height, double objective,
-        ImageDocumentMetadata? imageMetadata, string? cameraId)
+        ImageDocumentMetadata? imageMetadata, string? cameraId, CalibrationKey? referenceKey = null)
     {
+        bool forceReference = referenceKey is not null;
+        referenceKey ??= imageMetadata?.CalibrationReferenceKey;
         var resolution = new CalibrationResolution(width, height);
-        if (imageMetadata?.CalibrationKey is { } savedKey &&
+        if (!forceReference && imageMetadata?.CalibrationKey is { } savedKey &&
             imageMetadata.MicrometersPerPixelX is { } savedX &&
             imageMetadata.MicrometersPerPixelY is { } savedY &&
             double.IsFinite(savedX) && savedX > 0 && double.IsFinite(savedY) && savedY > 0)
@@ -297,9 +343,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var embeddedScale = new CalibrationScale(savedX, savedY);
             var savedScale = _calibrationService.GetScaleForImage(savedKey, embeddedScale, resolution);
             if (savedScale is not null)
-                return new CalibrationLookup(savedScale, savedKey, CalibrationValidityStatus.Valid);
+                return new CalibrationLookup(savedScale, savedKey, CalibrationValidityStatus.Valid,
+                    imageMetadata.CalibrationReferenceKey);
         }
-        if (imageMetadata?.CalibrationScaleIsAuthoritative == true)
+        if (referenceKey is null && imageMetadata?.CalibrationScaleIsAuthoritative == true)
             return default;
 
         cameraId ??= GetCalibrationCameraId();
@@ -318,14 +365,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else if (!supported.Contains(resolution))
             return new CalibrationLookup(null, null, CalibrationValidityStatus.UnsupportedResolution);
 
-        var context = new OpticalSystemContext(cameraId, objective, _preferences.CMountMagnification,
-            supported, CurrentFrontLensMagnification);
-        var validation = _calibrationService.Validate(context, resolution);
+        double? cMountMagnification = imageMetadata?.CalibrationKey?.CMountMagnification ?? _preferences.CMountMagnification;
+        double frontLensMagnification = imageMetadata?.CalibrationKey?.FrontLensMagnification ?? CurrentFrontLensMagnification;
+        var context = new OpticalSystemContext(cameraId, objective, cMountMagnification,
+            supported, frontLensMagnification);
+        var validation = _calibrationService.Validate(context, resolution, referenceKey);
         CalibrationScale? scale = validation.IsValid
             ? _calibrationService.GetScaleForCurrentMode(context, resolution)
             : null;
         CalibrationKey? key = scale is null ? null : context.CreateKey(resolution);
-        return new CalibrationLookup(scale, key, validation.Status);
+        return new CalibrationLookup(scale, key, validation.Status, validation.ReferenceKey ?? referenceKey);
     }
 
     private static double ToUniformScale(CalibrationScale? scale)
@@ -340,6 +389,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void NotifyCalibrationState()
     {
         OnPropertyChanged(nameof(CurrentMicrometersPerPixel));
+        OnPropertyChanged(nameof(MeasurementCalibrationDiagnostics));
+        OnPropertyChanged(nameof(MeasurementCalibrationRecordsDiagnostics));
         OnPropertyChanged(nameof(CanMeasureLine));
         OnPropertyChanged(nameof(LineMeasurementToolTip));
         if (!CanMeasureLine)

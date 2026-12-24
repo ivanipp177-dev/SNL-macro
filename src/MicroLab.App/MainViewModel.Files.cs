@@ -377,6 +377,7 @@ public sealed partial class MainViewModel
             CalibrationScaleIsAuthoritative = savedMetadata?.CalibrationScaleIsAuthoritative ?? false,
             CalibrationKey = lookup.Key ?? (savedMetadata?.CalibrationScaleIsAuthoritative == true
                 ? savedMetadata.CalibrationKey : null),
+            CalibrationReferenceKey = savedMetadata?.CalibrationReferenceKey,
             Camera = camera,
             Measurements = tab?.Measurements.ToList() ?? [],
             ScaleBar = scaleBar,

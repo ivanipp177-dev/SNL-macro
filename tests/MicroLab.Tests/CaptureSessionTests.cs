@@ -46,6 +46,20 @@ public class CaptureSessionTests
     }
 
     [Fact]
+    public void CapturePhotoFrameWaitsForFirstFrameAfterCameraOpen()
+    {
+        using var session = new CaptureSession([new SimulatedCameraProvider()], new CaptureSettings());
+        var camera = session.Open(session.FindCameras()[0]);
+
+        using FrameLease photo = session.CapturePhotoFrame();
+
+        Assert.True(photo.Frame.Width > 0);
+        Assert.True(photo.Frame.Height > 0);
+        Assert.Equal(camera.CurrentResolution?.Width, photo.Frame.Width);
+        Assert.Equal(camera.CurrentResolution?.Height, photo.Frame.Height);
+    }
+
+    [Fact]
     public void PhotoResolutionIsUsedThenVideoResolutionIsRestored()
     {
         var settings = new CaptureSettings

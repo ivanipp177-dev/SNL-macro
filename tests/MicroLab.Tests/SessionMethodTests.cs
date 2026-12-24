@@ -1,4 +1,6 @@
 using System.IO;
+using System.Text;
+using System.Text.Json;
 using MicroLab.Hardware.Abstractions;
 using MicroLab.Methods.Abstractions;
 using MicroLab.Session;
@@ -22,6 +24,46 @@ public sealed class SessionMethodTests
         Assert.True(File.Exists(Path.Combine(workspace.Record.Folder, "session.json")));
         Assert.True(File.Exists(Path.Combine(workspace.Record.Folder, "events.jsonl")));
         Assert.Equal(3, workspace.ReadEvents().Count);
+    }
+
+    [Fact]
+    public void SessionJournalReadsLegacyIndentedRecordsAndContinuesWithCompactJsonl()
+    {
+        string parent = Helpers.TempDir();
+        var created = SessionWorkspace.Create(parent, "Sample", "Operator");
+        string path = Path.Combine(created.Record.Folder, "events.jsonl");
+        var first = new SessionEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, "note", "legacy one");
+        var second = new SessionEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, "note", "legacy two");
+        var indented = new JsonSerializerOptions { WriteIndented = true };
+        string legacy = JsonSerializer.Serialize(first, indented) + Environment.NewLine +
+            JsonSerializer.Serialize(second, indented) + Environment.NewLine;
+        File.WriteAllText(path, legacy, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+        var reopened = SessionWorkspace.Open(created.Record.Folder);
+        Assert.Contains(reopened.ReadEvents(), item => item.Message == "legacy one");
+        Assert.Contains(reopened.ReadEvents(), item => item.Message == "legacy two");
+        reopened.AppendEvent("note", "new compact event");
+
+        Assert.Contains(reopened.ReadEvents(), item => item.Message == "new compact event");
+        string finalLine = File.ReadLines(path).Last(line => !string.IsNullOrWhiteSpace(line));
+        using JsonDocument parsed = JsonDocument.Parse(finalLine);
+        Assert.Equal("new compact event", parsed.RootElement.GetProperty("Message").GetString());
+    }
+
+    [Fact]
+    public void NewSessionJournalIsCompactUtf8WithoutBom()
+    {
+        string parent = Helpers.TempDir();
+        var workspace = SessionWorkspace.Create(parent, "Sample", "Operator");
+        workspace.AppendEvent("note", "one line");
+        string path = Path.Combine(workspace.Record.Folder, "events.jsonl");
+        byte[] bytes = File.ReadAllBytes(path);
+
+        Assert.False(bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }));
+        string[] lines = File.ReadAllLines(path);
+        Assert.Equal(2, lines.Length);
+        Assert.All(lines, line => Assert.False(line.Contains(Environment.NewLine, StringComparison.Ordinal)));
+        Assert.All(lines, line => JsonDocument.Parse(line).Dispose());
     }
 
     [Fact]

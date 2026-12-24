@@ -48,7 +48,10 @@ public sealed class CalibrationService : ICalibrationService
         if (records.TryGetValue(key, out CalibrationRecord? exact))
             return new CalibrationValidationResult(exact.Source == CalibrationSource.CalculatedFromReference
                 ? CalibrationValidityStatus.CalculatedFromReference
-                : CalibrationValidityStatus.Valid, exact);
+                : CalibrationValidityStatus.Valid, exact)
+            {
+                ReferenceKey = exact.ReferenceKey,
+            };
 
         CalibrationRecord? reference;
         if (referenceKey is not null)
@@ -57,27 +60,20 @@ public sealed class CalibrationService : ICalibrationService
         }
         else
         {
-            var sameResolutionReferences = records.Values
+            reference = null;
+            CalibrationRecord[] cameraRecords = records.Values
                 .Where(record => record.Key.CameraId == opticalSystem.CameraId &&
-                    record.Key.CMountMagnification == opticalSystem.CMountMagnification &&
-                    record.Key.Width == currentResolution.Width && record.Key.Height == currentResolution.Height)
-                .OrderBy(record => record.Source == CalibrationSource.Measured ? 0 : 1)
-                .ThenByDescending(record => record.CalibratedAt)
+                    record.Key.CMountMagnification == opticalSystem.CMountMagnification)
                 .ToArray();
-            reference = sameResolutionReferences.FirstOrDefault();
-            if (reference is null)
-            {
-                CalibrationRecord[] cameraRecords = records.Values
-                    .Where(record => record.Key.CameraId == opticalSystem.CameraId &&
-                        record.Key.CMountMagnification == opticalSystem.CMountMagnification)
-                    .ToArray();
-                if (cameraRecords.Any(record => Math.Abs(
-                        record.Key.Width / (double)record.Key.Height -
-                        currentResolution.Width / (double)currentResolution.Height) > 1e-6))
-                    return new CalibrationValidationResult(CalibrationValidityStatus.CroppedFrameRequiresCalibration, null);
-                if (cameraRecords.Length > 0)
-                    return new CalibrationValidationResult(CalibrationValidityStatus.ReferenceSelectionRequired, null);
-            }
+            CalibrationRecord[] sameGeometryRecords = cameraRecords
+                .Where(record => Math.Abs(
+                    record.Key.Width / (double)record.Key.Height -
+                    currentResolution.Width / (double)currentResolution.Height) <= 1e-6)
+                .ToArray();
+            if (sameGeometryRecords.Length > 0)
+                return new CalibrationValidationResult(CalibrationValidityStatus.ReferenceSelectionRequired, null);
+            if (cameraRecords.Length > 0)
+                return new CalibrationValidationResult(CalibrationValidityStatus.CroppedFrameRequiresCalibration, null);
         }
         if (reference is null || reference.Key.CameraId != opticalSystem.CameraId)
             return new CalibrationValidationResult(CalibrationValidityStatus.MissingCalibration, null);
@@ -104,8 +100,11 @@ public sealed class CalibrationService : ICalibrationService
         var extrapolated = new CalibrationRecord(key,
             reference.MicrometersPerPixelX * scaleFactorX,
             reference.MicrometersPerPixelY * scaleFactorY,
-            reference.CalibratedAt, CalibrationSource.CalculatedFromReference);
-        return new CalibrationValidationResult(CalibrationValidityStatus.CalculatedFromReference, extrapolated);
+            reference.CalibratedAt, CalibrationSource.CalculatedFromReference, reference.Key);
+        return new CalibrationValidationResult(CalibrationValidityStatus.CalculatedFromReference, extrapolated)
+        {
+            ReferenceKey = reference.Key,
+        };
     }
 
     public bool IsCalibrationValid(OpticalSystemContext opticalSystem,

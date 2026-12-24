@@ -25,6 +25,8 @@ public sealed class ImageDocumentMetadata
     /// <summary>When true, do not infer a different calibration from the output bitmap dimensions.</summary>
     public bool CalibrationScaleIsAuthoritative { get; set; }
     public CalibrationKey? CalibrationKey { get; set; }
+    /// <summary>Explicit user-selected source calibration used to scale this snapshot.</summary>
+    public CalibrationKey? CalibrationReferenceKey { get; set; }
     public CameraSettingsSnapshot? Camera { get; set; }
     /// <summary>Runtime geometry uses normalized coordinates; the sidecar writer stores pixel coordinates.</summary>
     public List<IMeasurementFigure> Measurements { get; set; } = [];

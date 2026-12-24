@@ -346,33 +346,19 @@ public sealed class CaptureSession : IDisposable
         if (changedResolution && IsRecording)
             throw new InvalidOperationException("Остановите запись, чтобы камера могла переключиться на разрешение для фото.");
 
-        FrameLease? lease = cam.AcquireLatestFrame() ?? throw new InvalidOperationException("Нет кадра для снимка.");
+        FrameLease? lease = null;
         try
         {
             if (changedResolution && targetResolution is { } photo)
-            {
-                lease.Dispose();
-                lease = null;
                 cam.Start(photo);
-                var deadline = DateTime.UtcNow.AddSeconds(3);
-                while (DateTime.UtcNow < deadline)
-                {
-                    Thread.Sleep(20);
-                    var next = cam.AcquireLatestFrame();
-                    if (next is null) continue;
-                    if (next.Frame.Width == photo.Width && next.Frame.Height == photo.Height)
-                    {
-                        lease = next;
-                        break;
-                    }
-                    next.Dispose();
-                }
-                if (lease is null)
-                    throw new InvalidOperationException("Не удалось получить кадр в выбранном разрешении для фото.");
-            }
 
+            // Camera.Start is asynchronous: wait for the first available frame instead of
+            // failing immediately (or returning a stale frame from the previous mode).
+            lease = WaitForPhotoFrame(cam, targetResolution, TimeSpan.FromSeconds(3));
             if (lease is null)
-                throw new InvalidOperationException("Нет кадра для снимка.");
+                throw new InvalidOperationException(changedResolution
+                    ? "Не удалось получить первый кадр в выбранном разрешении для фото."
+                    : "Не удалось получить первый кадр с камеры для снимка.");
         }
         catch
         {
@@ -394,6 +380,26 @@ public sealed class CaptureSession : IDisposable
             }
         }
         return lease ?? throw new InvalidOperationException("Нет кадра для снимка.");
+    }
+
+    private static FrameLease? WaitForPhotoFrame(ICamera camera, Resolution? expectedResolution, TimeSpan timeout)
+    {
+        DateTime deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var frame = camera.AcquireLatestFrame();
+            if (frame is null)
+            {
+                Thread.Sleep(20);
+                continue;
+            }
+            if (expectedResolution is not { } expected ||
+                frame.Frame.Width == expected.Width && frame.Frame.Height == expected.Height)
+                return frame;
+            frame.Dispose();
+            Thread.Sleep(20);
+        }
+        return null;
     }
 
     private static string SanitizeFileName(string value)

@@ -26,6 +26,7 @@ public partial class CalibrationWindow : Window
     private readonly Dictionary<DataGridColumn, Resolution> _resolutionColumns = [];
     private readonly ObservableCollection<CalibrationTableRow> _rows = [];
     private DataGridColumn? _selectedResolutionColumn;
+    private bool _hasUnsavedCalibrationChanges;
 
     public CalibrationWindow(BitmapSource? currentImage, IEnumerable<CalibrationRecordModel> existingRecords,
         string? cameraId, double selectedObjectiveMagnification,
@@ -127,15 +128,22 @@ public partial class CalibrationWindow : Window
                 var key = new CalibrationKey(cameraId, magnification, image.PixelWidth, image.PixelHeight,
                     selectedFrontLens, _cMountMagnification);
                 double scale = result.MicrometersPerPixel * scaleFactor;
-                var source = Math.Abs(magnification - selectedObjective) < 1e-9
+                bool isMeasuredAtSelectedZoom = Math.Abs(magnification - selectedObjective) < 1e-9;
+                var source = isMeasuredAtSelectedZoom
                     ? CalibrationSource.Measured
                     : CalibrationSource.CalculatedFromReference;
-                var record = new CalibrationRecordModel(key, scale, scale, DateTimeOffset.Now, source);
+                CalibrationKey? referenceKey = isMeasuredAtSelectedZoom
+                    ? null
+                    : new CalibrationKey(cameraId, selectedObjective, image.PixelWidth, image.PixelHeight,
+                        selectedFrontLens, _cMountMagnification);
+                var record = new CalibrationRecordModel(key, scale, scale, DateTimeOffset.Now,
+                    source, referenceKey);
                 int existingIndex = _records.FindIndex(item => item.Key == key);
                 if (existingIndex >= 0) _records[existingIndex] = record;
                 else _records.Add(record);
             }
 
+            MarkCalibrationChanges();
             RefreshTable();
             CalibrationResultText.Text =
                 $"Распознано отметок: {result.DetectedMarks}; крайние отметки разделены {result.MinimumIntervals} минимальными интервалами. " +
@@ -148,6 +156,11 @@ public partial class CalibrationWindow : Window
         }
         catch (Exception ex)
         {
+            if (!_hasUnsavedCalibrationChanges)
+            {
+                SaveButton.IsEnabled = false;
+                CalibrationResultText.Text = "Калибровка не выполнена; изменений нет, сохранение отключено.";
+            }
             MessageBox.Show(this, ex.Message, "Не удалось выполнить калибровку",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -333,10 +346,11 @@ public partial class CalibrationWindow : Window
         if (MessageBox.Show(this, $"Удалить калибровки для {itemName} {row.Magnification}×?",
             "Удаление строки", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
-        _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
+        int removed = _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
             record.Key.ObjectiveMagnification == row.Magnification &&
             record.Key.CMountMagnification == _cMountMagnification &&
             Math.Abs(record.Key.FrontLensMagnification - SelectedFrontLensMagnification) < 1e-9);
+        if (removed > 0) MarkCalibrationChanges();
         CalibrationResultText.Text = $"Удалены калибровки {itemName} {row.Magnification}×.";
         RefreshTable();
     }
@@ -356,17 +370,28 @@ public partial class CalibrationWindow : Window
             $"Удалить калибровки для разрешения {resolution.Width} × {resolution.Height} во всех строках?",
             "Удаление столбца", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
-        _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
+        int removed = _records.RemoveAll(record => record.Key.CameraId == _cameraId &&
             record.Key.Width == resolution.Width && record.Key.Height == resolution.Height &&
             record.Key.CMountMagnification == _cMountMagnification &&
             Math.Abs(record.Key.FrontLensMagnification - SelectedFrontLensMagnification) < 1e-9);
+        if (removed > 0) MarkCalibrationChanges();
         CalibrationResultText.Text = $"Удалены калибровки для {resolution.Width} × {resolution.Height}.";
         RefreshTable();
     }
 
+    private void MarkCalibrationChanges()
+    {
+        _hasUnsavedCalibrationChanges = true;
+        SaveButton.IsEnabled = true;
+    }
+
     private void CalibrateButtonEnabled(bool enabled) => CalibrateButton.IsEnabled = enabled;
 
-    private void Save_Click(object sender, RoutedEventArgs e) => DialogResult = true;
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_hasUnsavedCalibrationChanges) return;
+        DialogResult = true;
+    }
 }
 
 public sealed class CalibrationTableRow(double magnification, Dictionary<string, string> pixelSizes)

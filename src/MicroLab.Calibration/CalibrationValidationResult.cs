@@ -17,6 +17,8 @@ public sealed record CalibrationValidationResult(
     CalibrationValidityStatus Status,
     CalibrationRecord? Record)
 {
+    /// <summary>Опорная запись, от которой рассчитан Record; null для точной калибровки.</summary>
+    public CalibrationKey? ReferenceKey { get; init; }
     public bool IsValid => (Status is CalibrationValidityStatus.Valid or CalibrationValidityStatus.CalculatedFromReference)
         && Record is not null;
     public bool IsExact => Status == CalibrationValidityStatus.Valid && Record is not null;

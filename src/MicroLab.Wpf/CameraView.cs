@@ -19,7 +19,7 @@ public sealed class CameraView : Border
         nameof(ViewportRect), typeof(Rect), typeof(CameraView),
         new FrameworkPropertyMetadata(new Rect(0, 0, 1, 1)));
     public static readonly DependencyProperty CalibrationMarksProperty = DependencyProperty.Register(
-        nameof(CalibrationMarks), typeof(IReadOnlyList<MicroLab.Core.CalibrationMark>), typeof(CameraView),
+        nameof(CalibrationMarks), typeof(ObservableCollection<MicroLab.Core.CalibrationMark>), typeof(CameraView),
         new PropertyMetadata(null, (d, e) => ((CameraView)d).UpdateCalibrationMarks()));
     public static readonly DependencyProperty MeasurementsProperty = DependencyProperty.Register(
         nameof(Measurements), typeof(ObservableCollection<IMeasurementFigure>), typeof(CameraView));
@@ -148,9 +148,9 @@ public sealed class CameraView : Border
         set => SetValue(ViewportRectProperty, value);
     }
 
-    public IReadOnlyList<MicroLab.Core.CalibrationMark>? CalibrationMarks
+    public ObservableCollection<MicroLab.Core.CalibrationMark>? CalibrationMarks
     {
-        get => (IReadOnlyList<MicroLab.Core.CalibrationMark>?)GetValue(CalibrationMarksProperty);
+        get => (ObservableCollection<MicroLab.Core.CalibrationMark>?)GetValue(CalibrationMarksProperty);
         set => SetValue(CalibrationMarksProperty, value);
     }
 
